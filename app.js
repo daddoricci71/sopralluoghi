@@ -3,7 +3,7 @@
    escono solo lo zip del sopralluogo e il PDF del verbale. */
 "use strict";
 
-const APP_VERSIONE = "1.0c";
+const APP_VERSIONE = "1.0d";
 const CATEGORIE_BASE = [
   "Infiltrazione / umidità", "Distacco / crepa", "Impianto elettrico", "Impianto idrico-termico",
   "Serramenti", "Pavimenti / rivestimenti", "Sicurezza (D.lgs. 81/2008)", "Pulizia / varie", "Altro",
@@ -838,6 +838,20 @@ async function preparaFoto(file) {
 
 /* ------------------------------------------------------------------ vista: scheda del locale */
 let vanoAperto = null, salvaSchedaTimer = 0;
+// v1d (Alessandro): i dati già nel database si confermano o si correggono, non si riscrivono da zero
+const CONFERME = [
+  { campo: "AltezzaPareti", ril: "AltezzaPareti", testo: (v) => String(v).replace(".", ",") + " m", nome: "Altezza delle pareti" },
+  { campo: "ElementiRadiatori", ril: "ElementiGhisa", testo: (v) => v + " elementi", nome: "Elementi dei radiatori" },
+];
+function rilievoDi(sc) { return ((stanzaKit(sc.vano) || {}).rilievo) || {}; }
+function statoConferma(sc, c) {     // "confermato" | "corretto" | "da fare" | null (nessun dato nel database)
+  const r = rilievoDi(sc)[c.ril];
+  if (r == null || r === "") return null;
+  const v = sc.valori[c.campo];
+  if ((sc.correggi || {})[c.campo]) return "corretto";
+  if (v == null) return "da fare";
+  return Number(v) === Number(r) ? "confermato" : "corretto";
+}
 function schedaCorrente() { return sop && schedaDi(vanoAperto); }
 function numeroDa(t, intero) {
   t = String(t || "").trim().replace(",", ".");
@@ -871,8 +885,8 @@ function vistaScheda(vano) {
   for (const box of $$("#v-scheda .scelta.stati")) box.innerHTML = conf.stati.map((x) => `<button data-v="${esc(x)}">${esc(x)}</button>`).join("");
   for (const box of $$("#v-scheda .scelta.stati-el")) box.innerHTML = conf.statiElettrico.map((x) => `<button data-v="${esc(x)}">${esc(x)}</button>`).join("");
   // suggerimenti dal rilievo
-  $('#v-scheda [data-campo="AltezzaPareti"]').placeholder = ril.AltezzaPareti ? `dal rilievo ${String(ril.AltezzaPareti).replace(".", ",")} — scrivi solo se diversa` : "vuota = quella del rilievo";
-  $('#v-scheda [data-campo="ElementiRadiatori"]').placeholder = ril.ElementiGhisa ? `dal rilievo ${ril.ElementiGhisa}` : "";
+  $('#v-scheda [data-campo="AltezzaPareti"]').placeholder = ril.AltezzaPareti ? "altezza corretta, es. 3,60" : "vuota = quella del rilievo";
+  $('#v-scheda [data-campo="ElementiRadiatori"]').placeholder = ril.ElementiGhisa ? "numero corretto" : "";
   schedaUI();
 }
 function schedaUI() {
@@ -894,6 +908,17 @@ function schedaUI() {
     const x = v[i.dataset.campo];
     i.value = x == null ? "" : String(x).replace(".", i.dataset.num ? "," : ".");
   }
+  for (const c of CONFERME) {
+    const box = $(`#v-scheda .sc-conferma[data-per="${c.campo}"]`), lab = $(`#v-scheda .sc-campo-conf[data-per="${c.campo}"]`);
+    const st = statoConferma(sc, c), r = rilievoDi(sc)[c.ril];
+    if (st === null) { box.innerHTML = ""; lab.hidden = false; continue; }
+    const extra = c.campo === "AltezzaPareti" && rilievoDi(sc).AltezzaDaVerificare ? " <span class=\"piccolo\">(da verificare: controsoffitto)</span>" : "";
+    box.innerHTML = `<div class="dato">${esc(c.nome)} nel database: <b>${esc(c.testo(r))}</b>${extra}</div>
+      <div class="scelta conf-scelta" data-conf="${c.campo}">
+        <button type="button" data-azione="conferma" class="${st === "confermato" ? "attivo conf" : ""}">✓ Confermo</button>
+        <button type="button" data-azione="correggi" class="${st === "corretto" ? "attivo" : ""}">✏️ Correggi</button></div>`;
+    lab.hidden = st !== "corretto";
+  }
   const scat = v.NumeroScatole;
   $('#v-scheda [data-campo="NumeroFrutti"]').placeholder = scat ? `${scat * conf.fruttiPerScatola} (scatole × ${conf.fruttiPerScatola})` : "";
   // avvisi come l'import di GESAPP
@@ -902,7 +927,13 @@ function schedaUI() {
   if (v.FlagPareti === 1 && !v.StatoPareti) av.push("Pareti: manca lo stato.");
   if (v.FlagSoffitto === 1 && !v.StatoSoffitto) av.push("Soffitto: manca lo stato.");
   if (v.FlagElettrico === 1 && v.NumeroPDL == null) av.push("Impianto elettrico: manca il numero dei PDL.");
-  if (v.FlagRadiatori === 1 && v.ElementiRadiatori == null && !((stanzaKit(sc.vano) || {}).rilievo || {}).ElementiGhisa) av.push("Radiatori: manca il numero degli elementi.");
+  if (v.FlagRadiatori === 1) {
+    const st = statoConferma(sc, CONFERME[1]);
+    if (st === "da fare") av.push("Radiatori: conferma o correggi il numero degli elementi del database.");
+    else if (st === null && v.ElementiRadiatori == null) av.push("Radiatori: manca il numero degli elementi.");
+  }
+  if (v.FlagPareti === 1 && rilievoDi(sc).AltezzaDaVerificare && statoConferma(sc, CONFERME[0]) === "da fare")
+    av.push("Altezza delle pareti da verificare (controsoffitto): confermala o correggila.");
   $("#sc-avvisi").hidden = !av.length; $("#sc-avvisi").innerHTML = av.map(esc).join("<br>");
   schedaFotoUI();
 }
@@ -918,6 +949,16 @@ function cambiaScheda(campo, valore) {
   salvaSchedaTimer = setTimeout(() => salvaSop().catch(errore), 300);
 }
 $("#v-scheda").addEventListener("click", (e) => {
+  const cb = e.target.closest(".conf-scelta button");
+  if (cb) {
+    const sc = schedaCorrente(), campo = cb.closest(".conf-scelta").dataset.conf, c = CONFERME.find((x) => x.campo === campo);
+    sc.correggi = sc.correggi || {};
+    if (cb.dataset.azione === "conferma") { sc.correggi[campo] = false; cambiaScheda(campo, Number(rilievoDi(sc)[c.ril])); }
+    else { sc.correggi[campo] = true; sc.modificata = new Date().toISOString(); salvaSop().catch(errore); }
+    schedaUI();
+    if (cb.dataset.azione === "correggi") { const i = $(`#v-scheda input[data-campo="${campo}"]`); i.focus(); i.select(); }
+    return;
+  }
   const b = e.target.closest(".scelta button"); if (!b) return;
   const box = b.closest(".scelta"), sc = schedaCorrente(); if (!sc) return;
   let campo = box.dataset.campo, val = b.dataset.v;
@@ -1249,9 +1290,8 @@ $("#b-esporta").onclick = async () => {
     if (nSchede) {
       zip.file("schede_locali.csv", csvSchede(nomiSc));
       zip.file("LEGGIMI.txt", "Sopralluogo per il computo delle stanze.\r\n\r\n" +
-        "1. In GESAPP web, pagina Locali del lavoro, riquadro «Importa il sopralluogo dal modulo»: scegli QUESTO zip e premi «Leggi il file».\r\n" +
-        "2. Copia il contenuto della cartella foto_locali nella cartella PROGETTAZIONE\\FOTO_PROGETTAZIONE del lavoro: " +
-        "le foto si chiamano <locale>_<n>.jpg e GESAPP le abbina da sola alle schede.\r\n" +
+        "1. In GESAPP web, pagina Locali del lavoro, riquadro «Importa il sopralluogo dal modulo»: scegli QUESTO zip (senza estrarlo) e premi «Leggi il file».\r\n" +
+        "2. Controlla l'anteprima e conferma: entrano le schede e le foto (cartella foto_locali, fino a 3 per scheda).\r\n" +
         "3. verbale.pdf è il riepilogo del sopralluogo.\r\n");
     }
     for (const p of piante) zip.file("piante/" + p.piano + ".png", p.blob);

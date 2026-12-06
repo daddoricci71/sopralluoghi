@@ -109,3 +109,12 @@ details summary { font-weight: 600; cursor: pointer; }
 .tre > * { flex: 1; }
 .stato.vuota { background: #e3e9f1; color: var(--blu); }
 .lista li .vano { flex: none; min-width: 52px; font-weight: 700; font-size: 16px; color: var(--blu); }
+
+/* v1d — conferma o correzione del dato del database */
+.sc-conferma:empty { display: none; }
+.sc-conferma { margin: 10px 0 4px; }
+.sc-conferma .dato { font-size: 15px; margin-bottom: 6px; }
+.sc-conferma .dato b { font-size: 17px; color: var(--blu); }
+.sc-conferma .scelta button.attivo.conf { border-color: var(--verde); background: #d8efd9; color: #1e5a22; }
+
+[hidden] { display: none !important; }

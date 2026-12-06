@@ -168,7 +168,8 @@
       <div class="etichetta">Stato pareti</div><div class="scelta stati" data-campo="StatoPareti"></div>
       <div class="sc-ripresa" data-per="StatoPareti"><div class="etichetta">Ripresa intonaco pareti</div>
         <div class="scelta" data-campo="PercIntonacoPareti" data-num="1"><button data-v="0">0%</button><button data-v="10">10%</button><button data-v="20">20%</button><button data-v="30">30%</button></div></div>
-      <label>Altezza pareti (m) <input type="text" inputmode="decimal" data-campo="AltezzaPareti" data-num="1"></label>
+      <div class="sc-conferma" data-per="AltezzaPareti"></div>
+      <label class="sc-campo-conf" data-per="AltezzaPareti">Altezza pareti (m) <input type="text" inputmode="decimal" data-campo="AltezzaPareti" data-num="1"></label>
     </div>
   </div>
   <div class="riquadro sc-gruppo" data-flag="FlagSoffitto">
@@ -188,7 +189,8 @@
   <div class="riquadro sc-gruppo" data-flag="FlagRadiatori">
     <div class="sc-sino"><span>Radiatori</span><div class="scelta piccola"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
     <div class="sc-dentro">
-      <label>N. elementi radiatori <input type="text" inputmode="numeric" data-campo="ElementiRadiatori" data-num="1"></label>
+      <div class="sc-conferma" data-per="ElementiRadiatori"></div>
+      <label class="sc-campo-conf" data-per="ElementiRadiatori">N. elementi radiatori <input type="text" inputmode="numeric" data-campo="ElementiRadiatori" data-num="1"></label>
     </div>
   </div>
   <div class="riquadro sc-gruppo" data-flag="FlagElettrico">
