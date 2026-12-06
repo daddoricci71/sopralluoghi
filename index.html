@@ -197,11 +197,13 @@
   <div class="riquadro sc-gruppo" data-flag="FlagElettrico">
     <div class="sc-sino"><span>Impianto elettrico</span><div class="scelta piccola"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
     <div class="sc-dentro">
+      <div class="etichetta">Tipo di impianto</div><div class="scelta tipi-el" data-campo="TipoImpianto"></div>
       <div class="etichetta">Stato impianto elettrico</div><div class="scelta stati-el" data-campo="StatoElettrico"></div>
-      <div class="tre">
-        <label>N. PDL <input type="text" inputmode="numeric" data-campo="NumeroPDL" data-num="1"></label>
-        <label>N. scatole <input type="text" inputmode="numeric" data-campo="NumeroScatole" data-num="1"></label>
-        <label>N. frutti <input type="text" inputmode="numeric" data-campo="NumeroFrutti" data-num="1"></label>
+      <p id="el-lavori" class="piccolo el-lavori"></p>
+      <div class="tre" id="el-numeri">
+        <label id="el-pdl">N. PDL <input type="text" inputmode="numeric" data-campo="NumeroPDL" data-num="1"></label>
+        <label id="el-scatole">N. scatole murate <input type="text" inputmode="numeric" data-campo="NumeroScatole" data-num="1"></label>
+        <label id="el-frutti">N. frutti <input type="text" inputmode="numeric" data-campo="NumeroFrutti" data-num="1"></label>
       </div>
     </div>
   </div>

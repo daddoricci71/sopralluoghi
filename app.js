@@ -3,7 +3,7 @@
    escono solo lo zip del sopralluogo e il PDF del verbale. */
 "use strict";
 
-const APP_VERSIONE = "1.0f";
+const APP_VERSIONE = "1.0g";
 const CATEGORIE_BASE = [
   "Infiltrazione / umidità", "Distacco / crepa", "Impianto elettrico", "Impianto idrico-termico",
   "Serramenti", "Pavimenti / rivestimenti", "Sicurezza (D.lgs. 81/2008)", "Pulizia / varie", "Altro",
@@ -89,12 +89,12 @@ async function salvaSop() {
 /* ------------------------------------------------------------------ schede dei locali (v1c) */
 // Come il modulo Forms «Sopralluogo stanze MEF»: una scheda per stanza, lette da «Importa il sopralluogo» di GESAPP.
 const SCHEDE_BASE = { stati: ["Ottima", "Buona", "Discreta", "Mediocre", "Pessima"], statiElettrico: ["Buono", "Discreto", "Pessimo"],
-  fruttiPerScatola: 3, fotoPerScheda: 3 };
+  tipiImpianto: ["Esterno", "In traccia", "Misto"], fruttiPerScatola: 3, fotoPerScheda: 3 };
 const FLAG_SCHEDA = ["FlagPareti", "FlagSoffitto", "FlagPavimento", "FlagRadiatori", "FlagElettrico", "FlagIlluminazione"];
 const DIPENDENTI_SCHEDA = {
   FlagPareti: ["StatoPareti", "PercIntonacoPareti", "AltezzaPareti"], FlagSoffitto: ["StatoSoffitto", "PercIntonacoSoffitto"],
   FlagPavimento: ["FlagFessureParquet"], FlagRadiatori: ["ElementiRadiatori"],
-  FlagElettrico: ["StatoElettrico", "NumeroPDL", "NumeroScatole", "NumeroFrutti"], FlagIlluminazione: ["NumeroLampade"],
+  FlagElettrico: ["TipoImpianto", "StatoElettrico", "NumeroPDL", "NumeroScatole", "NumeroFrutti"], FlagIlluminazione: ["NumeroLampade"],
 };
 const CAMPI_SCHEDA = [...FLAG_SCHEDA, ...Object.values(DIPENDENTI_SCHEDA).flat(), "NoteSop"];
 function confSchede() { return { ...SCHEDE_BASE, ...((statoKit.meta && statoKit.meta.schede) || {}) }; }
@@ -136,13 +136,24 @@ function schedaDi(vano) { return (sop.schede || []).find((s) => s.vano === vano)
 function schedaCompilata(sc) { return sc && FLAG_SCHEDA.some((f) => sc.valori[f] === 1); }
 // il numero com'è nella pianta e in GESAPP (a Piazza Dalmazia «101» è di tre cifre): niente zeri aggiunti
 function normaVano(v) { return String(v || "").trim().toUpperCase().replace(/\s+/g, ""); }
+// v1g (Alessandro, 06/12): impianto elettrico per tipo e stato; le voci sono le stesse del motore di GESAPP v54d
+function lavoriElettrico(v) {
+  const tipo = v.TipoImpianto, st = v.StatoElettrico, pess = st === "Pessimo";
+  const scatole = (tipo === "In traccia" && pess) || (tipo === "Misto" && (st === "Discreto" || pess));
+  const vista = pess && (tipo === "Esterno" || tipo === "Misto");
+  const voci = [];
+  if (vista) voci.push("rimozione dell'impianto a vista");
+  if (scatole) voci.push("rimozione dei frutti", "bonifica delle scatole murate");
+  if (pess) voci.push("PDL nuove a vista");
+  return { pdl: pess, scatole, voci, pronto: !!(tipo && st) };
+}
 function riassuntoScheda(sc) {
   const v = sc.valori, num = (x) => String(x).replace(".", ","), p = [];
   if (v.FlagPareti) p.push("Pareti" + (v.StatoPareti ? " " + v.StatoPareti.toLowerCase() : "") + (v.PercIntonacoPareti ? `, ripresa ${v.PercIntonacoPareti}%` : "") + (v.AltezzaPareti ? `, h ${num(v.AltezzaPareti)}` : ""));
   if (v.FlagSoffitto) p.push("Soffitto" + (v.StatoSoffitto ? " " + v.StatoSoffitto.toLowerCase() : "") + (v.PercIntonacoSoffitto ? `, ripresa ${v.PercIntonacoSoffitto}%` : ""));
   if (v.FlagPavimento) p.push("Pavimento" + (v.FlagFessureParquet ? " (fessure parquet)" : ""));
   if (v.FlagRadiatori) p.push("Radiatori" + (v.ElementiRadiatori ? ` ${v.ElementiRadiatori} el.` : ""));
-  if (v.FlagElettrico) p.push("Elettrico" + (v.StatoElettrico ? " " + v.StatoElettrico.toLowerCase() : "") +
+  if (v.FlagElettrico) p.push("Elettrico" + (v.TipoImpianto ? " " + v.TipoImpianto.toLowerCase() : "") + (v.StatoElettrico ? " " + v.StatoElettrico.toLowerCase() : "") +
     [["PDL", v.NumeroPDL], ["scatole", v.NumeroScatole], ["frutti", v.NumeroFrutti]].filter((x) => x[1] != null && x[1] !== "").map((x) => `, ${x[0]} ${x[1]}`).join(""));
   if (v.FlagIlluminazione) p.push("Illuminazione" + (v.NumeroLampade ? ` ${v.NumeroLampade} lampade` : ""));
   return p.join(" · ");
@@ -957,6 +968,7 @@ function vistaScheda(vano) {
   // pulsanti degli stati
   for (const box of $$("#v-scheda .scelta.stati")) box.innerHTML = conf.stati.map((x) => `<button data-v="${esc(x)}">${esc(x)}</button>`).join("");
   for (const box of $$("#v-scheda .scelta.stati-el")) box.innerHTML = conf.statiElettrico.map((x) => `<button data-v="${esc(x)}">${esc(x)}</button>`).join("");
+  for (const box of $$("#v-scheda .scelta.tipi-el")) box.innerHTML = (conf.tipiImpianto || SCHEDE_BASE.tipiImpianto).map((x) => `<button data-v="${esc(x)}">${esc(x)}</button>`).join("");
   // suggerimenti dal rilievo
   $('#v-scheda [data-campo="AltezzaPareti"]').placeholder = ril.AltezzaPareti ? "altezza corretta, es. 3,60" : "vuota = quella del rilievo";
   $('#v-scheda [data-campo="ElementiRadiatori"]').placeholder = ril.ElementiGhisa ? "numero corretto" : "";
@@ -992,6 +1004,14 @@ function schedaUI() {
         <button type="button" data-azione="correggi" class="${st === "corretto" ? "attivo" : ""}">✏️ Correggi</button></div>`;
     lab.hidden = st !== "corretto";
   }
+  // v1g: campi dell'impianto elettrico secondo tipo e stato
+  const le = lavoriElettrico(v);
+  $("#el-pdl").hidden = !le.pdl;
+  $("#el-scatole").hidden = !le.scatole; $("#el-frutti").hidden = !le.scatole;
+  $("#el-numeri").hidden = !le.pdl && !le.scatole;
+  $("#el-lavori").textContent = !le.pronto ? "Scegli tipo e stato dell'impianto."
+    : le.voci.length ? "Si prevede: " + le.voci.join(", ") + "." : "Nessuna lavorazione prevista.";
+  $("#el-lavori").classList.toggle("nessuna", le.pronto && !le.voci.length);
   const scat = v.NumeroScatole;
   $('#v-scheda [data-campo="NumeroFrutti"]').placeholder = scat ? `${scat * conf.fruttiPerScatola} (scatole × ${conf.fruttiPerScatola})` : "";
   // avvisi come l'import di GESAPP
@@ -999,7 +1019,12 @@ function schedaUI() {
   if (!FLAG_SCHEDA.some((f) => v[f] === 1)) av.push("Nessuna voce con «Sì»: all'import la scheda verrebbe saltata.");
   if (v.FlagPareti === 1 && !v.StatoPareti) av.push("Pareti: manca lo stato.");
   if (v.FlagSoffitto === 1 && !v.StatoSoffitto) av.push("Soffitto: manca lo stato.");
-  if (v.FlagElettrico === 1 && v.NumeroPDL == null) av.push("Impianto elettrico: manca il numero dei PDL.");
+  if (v.FlagElettrico === 1) {
+    if (!v.TipoImpianto) av.push("Impianto elettrico: scegli il tipo (esterno, in traccia, misto).");
+    if (!v.StatoElettrico) av.push("Impianto elettrico: manca lo stato.");
+    if (le.pdl && v.NumeroPDL == null) av.push("Impianto elettrico: manca il numero dei PDL.");
+    if (le.scatole && v.NumeroScatole == null) av.push("Impianto elettrico: manca il numero delle scatole murate.");
+  }
   if (v.FlagRadiatori === 1) {
     const st = statoConferma(sc, CONFERME[1]);
     if (st === "da fare") av.push("Radiatori: conferma o correggi il numero degli elementi del database.");
@@ -1014,6 +1039,11 @@ function cambiaScheda(campo, valore) {
   const sc = schedaCorrente(); if (!sc) return;
   sc.valori[campo] = valore;
   if (FLAG_SCHEDA.includes(campo) && valore !== 1) for (const d of DIPENDENTI_SCHEDA[campo]) sc.valori[d] = d.startsWith("Flag") ? 0 : null;
+  if (campo === "TipoImpianto" || campo === "StatoElettrico") {     // v1g: i numeri che non servono più si tolgono
+    const le = lavoriElettrico(sc.valori);
+    if (le.pronto && !le.pdl) sc.valori.NumeroPDL = null;
+    if (le.pronto && !le.scatole) { sc.valori.NumeroScatole = null; sc.valori.NumeroFrutti = null; }
+  }
   if (campo === "StatoPareti" || campo === "StatoSoffitto") {
     if (!confSchede().stati.slice(-2).includes(valore)) sc.valori["PercIntonaco" + campo.slice(5)] = null;
   }
@@ -1145,7 +1175,7 @@ function csvSchede(nomiSc) {
     ["ALTEZZA PARETI", "AltezzaPareti", num], ["SOFFITTO", "FlagSoffitto", siNo], ["STATO SOFFITTO", "StatoSoffitto"],
     ["RIPRESA INTONACO SOFFITTO", "PercIntonacoSoffitto", num], ["PAVIMENTO", "FlagPavimento", siNo], ["FESSURE PARQUET", "FlagFessureParquet", siNo],
     ["RADIATORI", "FlagRadiatori", siNo], ["N ELEMENTI RADIATORI", "ElementiRadiatori", num], ["ELETTRICO", "FlagElettrico", siNo],
-    ["STATO IMPIANTO ELETTRICO", "StatoElettrico"], ["N PDL", "NumeroPDL", num], ["N SCATOLE", "NumeroScatole", num], ["N FRUTTI", "NumeroFrutti", num],
+    ["TIPO IMPIANTO ELETTRICO", "TipoImpianto"], ["STATO IMPIANTO ELETTRICO", "StatoElettrico"], ["N PDL", "NumeroPDL", num], ["N SCATOLE", "NumeroScatole", num], ["N FRUTTI", "NumeroFrutti", num],
     ["ILLUMINAZIONE", "FlagIlluminazione", siNo], ["N LAMPADE", "NumeroLampade", num], ["NOTE", "NoteSop"]];
   for (const [t, c, f] of campi) COL.push([t, (sc) => (f || ((x) => (x == null ? "" : String(x))))(sc.valori[c])]);
   COL.push(["FOTO", (sc) => sc.foto.map((id) => nomiSc.get(id)).filter(Boolean).join("; ")]);

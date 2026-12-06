@@ -121,3 +121,7 @@ details summary { font-weight: 600; cursor: pointer; }
 
 /* v1f: locale riconosciuto in «Luogo / zona» */
 .suggerimento { margin: -6px 0 10px; color: #1e5a22; font-weight: 600; }
+
+/* v1g: impianto elettrico per tipo */
+.el-lavori { margin: 8px 0; color: #1f3a5f; font-weight: 600; }
+.el-lavori.nessuna { color: var(--tenue); font-weight: 400; }
