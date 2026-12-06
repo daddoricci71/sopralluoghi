@@ -3,7 +3,7 @@
    escono solo lo zip del sopralluogo e il PDF del verbale. */
 "use strict";
 
-const APP_VERSIONE = "1.0e";
+const APP_VERSIONE = "1.0f";
 const CATEGORIE_BASE = [
   "Infiltrazione / umidità", "Distacco / crepa", "Impianto elettrico", "Impianto idrico-termico",
   "Serramenti", "Pavimenti / rivestimenti", "Sicurezza (D.lgs. 81/2008)", "Pulizia / varie", "Altro",
@@ -106,6 +106,32 @@ function kitGenerale() { return !!(statoKit.meta && statoKit.meta.locali); }
 function localeKit(vano) { const m = statoKit.meta && statoKit.meta.locali; return (m && sop && (m[String(sop.immobile)] || {})[vano]) || null; }
 function pianoTestoDi(vano, piano) { const k = stanzaKit(vano) || localeKit(vano); return (k && k.pianoTesto) || nomePiano(piano); }
 function modoSchede() { return stanzeLavoro().length > 0 || kitGenerale() || (sop && (sop.schede || []).length > 0); }
+// v1f: se in «Luogo / zona» c'è il numero di un locale del kit, la pianta si apre su quel piano e su quella stanza
+let vaiAlLocale = null;   // {vano, piano}: consumato da vistaSop
+function cercaLocale(testo, immPref) {
+  const t = String(testo || "").trim();
+  if (!t) return null;
+  const m = statoKit.meta || {}, loc = m.locali || {};
+  const intero = normaVano(t);
+  const parole = t.toUpperCase().split(/[^0-9A-Z_À-Ü-]+/).filter((x) => x.length >= 3);
+  const candidati = [intero, ...parole.filter((x) => x !== intero)];
+  const immobili = [String(immPref), ...(m.immobili || []).map((i) => String(i.id)).filter((i) => i !== String(immPref))];
+  // indice maiuscolo → numero com'è nel kit («715bis», «Bs-F2»)
+  if (!cercaLocale.idx || cercaLocale.meta !== m) {
+    cercaLocale.meta = m; cercaLocale.idx = {};
+    for (const [im, vv] of Object.entries(loc)) { const x = (cercaLocale.idx[im] = new Map()); for (const v of Object.keys(vv)) x.set(v.toUpperCase(), v); }
+  }
+  const l = lavoroKit(sop && sop.lavoro);
+  for (const c of candidati) {
+    const st = l && (l.stanze || []).find((x) => String(x.vano).toUpperCase() === c);
+    if (st && st.piano) return { vano: st.vano, piano: st.piano, pianoTesto: st.pianoTesto || "", immobile: String(st.immobile != null ? st.immobile : immPref) };
+    for (const im of immobili) {
+      const v = cercaLocale.idx[im] && cercaLocale.idx[im].get(c), k = v && loc[im][v];
+      if (k && k.piano) return { vano: v, piano: k.piano, pianoTesto: k.pianoTesto || "", immobile: im };
+    }
+  }
+  return null;
+}
 function schedaDi(vano) { return (sop.schede || []).find((s) => s.vano === vano); }
 function schedaCompilata(sc) { return sc && FLAG_SCHEDA.some((f) => sc.valori[f] === 1); }
 // il numero com'è nella pianta e in GESAPP (a Piazza Dalmazia «101» è di tre cifre): niente zeri aggiunti
@@ -440,7 +466,16 @@ function vistaTesta() {
   };
   for (const k of ["data", "ora", "luogo", "motivo", "presenti", "impresa", "redattore"]) f[k].value = sop[k] || "";
   imm.value = sop.immobile; riempiTicket();
-  imm.onchange = riempiTicket;
+  const suggerisci = () => {
+    const r = cercaLocale(f.luogo.value, imm.value), h = $("#luogo-locale");
+    if (!r) { h.hidden = true; return; }
+    const nomeImm = r.immobile !== imm.value ? " · " + ((m.immobili || []).find((i) => String(i.id) === r.immobile) || {}).nome : "";
+    h.textContent = `📍 Locale ${r.vano} · ${r.pianoTesto || nomePiano(r.piano)}${nomeImm}: la pianta si aprirà lì`;
+    h.hidden = false;
+  };
+  imm.onchange = () => { riempiTicket(); suggerisci(); };
+  f.luogo.oninput = suggerisci;
+  suggerisci();
   f.lavoro.value = sop.lavoro || "";
   // valori non più presenti nel kit: li conservo
   if (sop.lavoro && f.lavoro.value !== String(sop.lavoro)) f.lavoro.add(new Option(sop.lavoroTesto || sop.lavoro, sop.lavoro, true, true));
@@ -449,15 +484,20 @@ function vistaTesta() {
 $("#f-testa").onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target;
+  const luogoPrima = sop.luogo || "";
   for (const k of ["data", "ora", "luogo", "motivo", "presenti", "impresa", "redattore", "lavoro", "ticket"]) sop[k] = f[k].value.trim();
+  const trovato = (sop.luogo !== luogoPrima || !sop.piano) ? cercaLocale(sop.luogo, f.immobile.value) : null;
+  if (trovato && trovato.immobile !== f.immobile.value && [...f.immobile.options].some((o) => o.value === trovato.immobile)) f.immobile.value = trovato.immobile;
   const cambioImm = String(sop.immobile) !== f.immobile.value;
   sop.immobile = f.immobile.value;
   sop.immobileTesto = f.immobile.selectedOptions[0] ? f.immobile.selectedOptions[0].text : "";
   sop.lavoroTesto = sop.lavoro ? f.lavoro.selectedOptions[0].text : "";
   sop.ticketTesto = sop.ticket ? f.ticket.selectedOptions[0].text : "";
   if (cambioImm) sop.piano = "";
-  await salvaSop();
   aggiornaPianiKit();
+  vaiAlLocale = null;
+  if (trovato && statoKit.piani.some((p) => p.codice === trovato.piano)) { sop.piano = trovato.piano; vaiAlLocale = trovato; }
+  await salvaSop();
   const st = history.state || {};
   if (st.nuovo) { history.replaceState({ vista: "sop", id: sop.id }, ""); await disegnaVista("sop", { id: sop.id }); }
   else history.back();
@@ -482,8 +522,28 @@ async function vistaSop() {
   P.prov = null;
   mostra("sop");
   await caricaPiantaCorrente(true);
+  if (vaiAlLocale && vaiAlLocale.piano === sop.piano) centraSuLocale(vaiAlLocale.vano);
+  vaiAlLocale = null;
   elencoPunti();
   elencoStanze();
+}
+// v1f: ingrandisce sulla stanza, la evidenzia e apre il fumetto (scheda / segnalazione)
+function centraSuLocale(vano) {
+  if (!P.pr) return false;
+  const pezzi = P.pr.vani.filter((v) => v.num === vano);
+  if (!pezzi.length) { toast(`Locale ${vano}: non è disegnato sulla pianta di questo piano`, 4000); return false; }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const v of pezzi) { x0 = Math.min(x0, v.box[0]); y0 = Math.min(y0, v.box[1]); x1 = Math.max(x1, v.box[2]); y1 = Math.max(y1, v.box[3]); }
+  const bw = Math.max(x1 - x0, 300), bh = Math.max(y1 - y0, 300);       // almeno 3 m di inquadratura
+  const s = Math.min(Math.max(Math.min((P.w * 0.45) / bw, (P.h * 0.45) / bh), 0.08), 1.5);
+  const p = P.pr.pos[vano];
+  let cx = p ? p[0] : (x0 + x1) / 2, cy = p ? p[1] : (y0 + y1) / 2;
+  if (!pezzi.some((v) => dentro(v.pts, cx, cy))) { cx = (x0 + x1) / 2; cy = (y0 + y1) / 2; }
+  const yc = (y0 + y1) / 2;
+  P.vista = { s, tx: P.w / 2 - ((x0 + x1) / 2) * s, ty: P.h * 0.62 + yc * s };   // stanza un po' sotto il centro: sopra c'è il fumetto
+  P.prov = { x: Math.round(cx), y: Math.round(cy), locale: vano };
+  ridisegna();
+  return true;
 }
 function elencoStanze() {
   const box = $("#r-stanze"), ul = $("#lista-stanze");

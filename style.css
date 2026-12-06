@@ -118,3 +118,6 @@ details summary { font-weight: 600; cursor: pointer; }
 .sc-conferma .scelta button.attivo.conf { border-color: var(--verde); background: #d8efd9; color: #1e5a22; }
 
 [hidden] { display: none !important; }
+
+/* v1f: locale riconosciuto in «Luogo / zona» */
+.suggerimento { margin: -6px 0 10px; color: #1e5a22; font-weight: 600; }
