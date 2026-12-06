@@ -3,7 +3,7 @@
    escono solo lo zip del sopralluogo e il PDF del verbale. */
 "use strict";
 
-const APP_VERSIONE = "1.0d";
+const APP_VERSIONE = "1.0e";
 const CATEGORIE_BASE = [
   "Infiltrazione / umidità", "Distacco / crepa", "Impianto elettrico", "Impianto idrico-termico",
   "Serramenti", "Pavimenti / rivestimenti", "Sicurezza (D.lgs. 81/2008)", "Pulizia / varie", "Altro",
@@ -101,7 +101,11 @@ function confSchede() { return { ...SCHEDE_BASE, ...((statoKit.meta && statoKit.
 function lavoroKit(id) { return ((statoKit.meta && statoKit.meta.lavori) || []).find((l) => String(l.id) === String(id)); }
 function stanzeLavoro() { const l = sop && lavoroKit(sop.lavoro); return (l && l.stanze) || []; }
 function stanzaKit(vano) { return stanzeLavoro().find((s) => s.vano === vano); }
-function modoSchede() { return stanzeLavoro().length > 0 || (sop && (sop.schede || []).length > 0); }
+// v1e: con il kit generale la scheda si apre su qualunque locale, anche senza lavoro
+function kitGenerale() { return !!(statoKit.meta && statoKit.meta.locali); }
+function localeKit(vano) { const m = statoKit.meta && statoKit.meta.locali; return (m && sop && (m[String(sop.immobile)] || {})[vano]) || null; }
+function pianoTestoDi(vano, piano) { const k = stanzaKit(vano) || localeKit(vano); return (k && k.pianoTesto) || nomePiano(piano); }
+function modoSchede() { return stanzeLavoro().length > 0 || kitGenerale() || (sop && (sop.schede || []).length > 0); }
 function schedaDi(vano) { return (sop.schede || []).find((s) => s.vano === vano); }
 function schedaCompilata(sc) { return sc && FLAG_SCHEDA.some((f) => sc.valori[f] === 1); }
 // il numero com'è nella pianta e in GESAPP (a Piazza Dalmazia «101» è di tre cifre): niente zeri aggiunti
@@ -122,7 +126,8 @@ function nuovaScheda(vano, piano) {
   for (const c of CAMPI_SCHEDA) valori[c] = null;
   for (const f of FLAG_SCHEDA) valori[f] = null;
   if (st && st.scheda) for (const c of CAMPI_SCHEDA) if (st.scheda[c] != null && st.scheda[c] !== "") valori[c] = st.scheda[c];
-  const sc = { vano, piano: piano || (st && st.piano) || sop.piano || "", valori, foto: [], creata: new Date().toISOString(),
+  const lk = localeKit(vano);
+  const sc = { vano, piano: (st && st.piano) || (lk && lk.piano) || piano || sop.piano || "", valori, foto: [], creata: new Date().toISOString(),
     modificata: null, daGesapp: !!(st && st.scheda && FLAG_SCHEDA.some((f) => st.scheda[f])) };
   if (!sop.schede) sop.schede = [];
   sop.schede.push(sc);
@@ -189,6 +194,10 @@ function descriviKit() {
   if (!m) return "Nessun kit caricato: le piante non sono disponibili.";
   const np = (m.immobili || []).reduce((a, i) => a + (i.piani || []).length, 0);
   const g = m.generato ? new Date(m.generato) : null;
+  if (m.locali) {
+    const nl = Object.values(m.locali).reduce((a, x) => a + Object.keys(x).length, 0);
+    return `GENERALE · del ${g ? g.toLocaleDateString("it-IT") : "?"} · ${(m.immobili || []).length} immobili, ${np} piante, ${nl} locali`;
+  }
   return `${m.demo ? "DIMOSTRATIVO · " : ""}del ${g ? g.toLocaleDateString("it-IT") : "?"} · ` +
     `${(m.immobili || []).length} immobili, ${np} piante, ${(m.lavori || []).length} lavori, ${(m.ticket || []).length} ticket`;
 }
@@ -488,9 +497,10 @@ function elencoStanze() {
     const k = stanzaKit(vano), sc = schedaDi(vano), ok = schedaCompilata(sc);
     if (ok) fatte++;
     const piano = (sc && sc.piano) || (k && k.piano) || "";
+    const fuori = !k && stanzeLavoro().length > 0;
     const li = document.createElement("li");
     li.innerHTML = `<span class="vano">${esc(vano)}</span>
-      <div class="testo"><div class="titolo">${esc(k ? (k.pianoTesto || nomePiano(piano)) : nomePiano(piano))}${k ? "" : " · fuori dal lavoro"}</div>
+      <div class="testo"><div class="titolo">${esc(pianoTestoDi(vano, piano))}${fuori ? " · fuori dal lavoro" : ""}</div>
         <div class="sotto">${esc(ok ? riassuntoScheda(sc) : (k && k.descrizione) || "da compilare")}</div></div>
       <span class="stato ${ok ? "ok" : "vuota"}">${ok ? (sc.modificata ? "compilata" : "da GESAPP") : "da fare"}</span>`;
     li.onclick = async () => {
@@ -499,7 +509,8 @@ function elencoStanze() {
     };
     ul.appendChild(li);
   }
-  $("#stanze-titolo").textContent = `Schede dei locali (${fatte} di ${vani.length} compilate)`;
+  $("#stanze-titolo").textContent = stanzeLavoro().length ? `Schede dei locali (${fatte} di ${vani.length} compilate)`
+    : `Schede dei locali (${fatte})` + (vani.length ? "" : " — tocca una stanza sulla pianta");
 }
 $("#b-altra-stanza").onclick = () => {
   const v = prompt("Numero del locale (es. 3401):");
@@ -843,7 +854,7 @@ const CONFERME = [
   { campo: "AltezzaPareti", ril: "AltezzaPareti", testo: (v) => String(v).replace(".", ",") + " m", nome: "Altezza delle pareti" },
   { campo: "ElementiRadiatori", ril: "ElementiGhisa", testo: (v) => v + " elementi", nome: "Elementi dei radiatori" },
 ];
-function rilievoDi(sc) { return ((stanzaKit(sc.vano) || {}).rilievo) || {}; }
+function rilievoDi(sc) { return ((stanzaKit(sc.vano) || localeKit(sc.vano) || {}).rilievo) || {}; }
 function statoConferma(sc, c) {     // "confermato" | "corretto" | "da fare" | null (nessun dato nel database)
   const r = rilievoDi(sc)[c.ril];
   if (r == null || r === "") return null;
@@ -864,10 +875,10 @@ function vistaScheda(vano) {
   vanoAperto = vano;
   const sc = schedaCorrente();
   if (!sc) { history.back(); return; }
-  const k = stanzaKit(vano), conf = confSchede(), ril = (k && k.rilievo) || {};
+  const k = stanzaKit(vano), conf = confSchede(), ril = rilievoDi(sc);
   $("#titolo").textContent = "Locale " + vano;
   $("#sc-titolo").textContent = "Locale " + vano;
-  $("#sc-piano").textContent = (k && k.pianoTesto) || nomePiano(sc.piano);
+  $("#sc-piano").textContent = pianoTestoDi(vano, sc.piano);
   const info = [];
   if (k && k.descrizione) info.push("Intervento: " + k.descrizione);
   if (k && k.richiesta) info.push("Richiesta Infocad " + k.richiesta);
@@ -878,7 +889,9 @@ function vistaScheda(vano) {
   if (ril.Volta) r.push("volta");
   if (ril.ElementiGhisa) r.push(ril.ElementiGhisa + " elementi in ghisa");
   if (r.length) info.push("Dal rilievo: " + r.join(", "));
-  if (!k) info.push("Locale non compreso nel lavoro: all'import GESAPP lo aggiunge se è in anagrafica.");
+  if (!k && sop.lavoro && stanzeLavoro().length) info.push("Locale non compreso nel lavoro: all'import GESAPP lo aggiunge se è in anagrafica.");
+  else if (!k) info.push("All'import nella pagina Locali del lavoro il locale si aggiunge da solo.");
+  if (!k && kitGenerale() && !localeKit(vano)) info.push("⚠ Numero non trovato nell'anagrafica del kit: controllalo.");
   if (sc.daGesapp && !sc.modificata) info.push("Valori già presenti in GESAPP: correggili se serve.");
   $("#sc-info").innerHTML = info.map(esc).join("<br>");
   // pulsanti degli stati
@@ -1157,7 +1170,7 @@ async function costruisciPdf(piante, foto, nomi, nomiSc = new Map()) {
     testata2();
     for (const sc of schede) {
       const k = stanzaKit(sc.vano);
-      const celle = [sc.vano, (k && k.pianoTesto) || nomePiano(sc.piano),
+      const celle = [sc.vano, pianoTestoDi(sc.vano, sc.piano),
         riassuntoScheda(sc) + (sc.valori.NoteSop ? "\nNote: " + sc.valori.NoteSop : "") +
         (sc.foto.length ? "\nFoto: " + sc.foto.map((id) => (nomiSc.get(id) || "").replace(".jpg", "")).join(", ") : "")]
         .map((t, i) => doc.splitTextToSize(String(t), col2[i].w - 3));
@@ -1204,7 +1217,7 @@ async function costruisciPdf(piante, foto, nomi, nomiSc = new Map()) {
         doc.text("Allegato fotografico", M, M);
       }
       const y0 = M + 6 + (i % 2) * slotH;
-      const didasc = e.sc ? `${e.nome.replace(".jpg", "")} — Locale ${e.sc.vano}, ${(stanzaKit(e.sc.vano) || {}).pianoTesto || nomePiano(e.sc.piano)}` +
+      const didasc = e.sc ? `${e.nome.replace(".jpg", "")} — Locale ${e.sc.vano}, ${pianoTestoDi(e.sc.vano, e.sc.piano)}` +
           (e.sc.valori.NoteSop ? ": " + e.sc.valori.NoteSop : "")
         : `${e.nome.replace(".jpg", "")} — Punto ${e.pt.n}, ${nomePiano(e.pt.piano)}${e.pt.locale ? ", locale " + e.pt.locale : ""}` +
           (e.pt.nota ? ": " + e.pt.nota : "");
