@@ -1,6 +1,6 @@
 /* Sopralluoghi — service worker: tiene il programma in memoria per l'uso offline.
    Nessun dato passa di qui: sopralluoghi, foto e piante stanno in IndexedDB. */
-const VERSIONE = "sopralluoghi-1.0";
+const VERSIONE = "sopralluoghi-1.0b";
 const FILE = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest",
   "lib/jszip.min.js", "lib/jspdf.umd.min.js", "icone/icona-192.png", "icone/icona-512.png"];
 self.addEventListener("install", (e) => {

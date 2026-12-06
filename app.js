@@ -3,7 +3,7 @@
    escono solo lo zip del sopralluogo e il PDF del verbale. */
 "use strict";
 
-const APP_VERSIONE = "1.0";
+const APP_VERSIONE = "1.0b";
 const CATEGORIE_BASE = [
   "Infiltrazione / umidità", "Distacco / crepa", "Impianto elettrico", "Impianto idrico-termico",
   "Serramenti", "Pavimenti / rivestimenti", "Sicurezza (D.lgs. 81/2008)", "Pulizia / varie", "Altro",
@@ -146,7 +146,8 @@ $("#in-kit").onchange = async (e) => {
   if (!f) return;
   try {
     attesa("Lettura del kit…");
-    const zip = await JSZip.loadAsync(f);
+    let zip;
+    try { zip = await JSZip.loadAsync(f); } catch (_) { throw new Error("Il file scelto non è uno zip: scegli il kit di sopralluogo"); }
     const jf = zip.file("kit.json");
     if (!jf) throw new Error("Nel file manca kit.json: non è un kit di sopralluogo");
     const meta = JSON.parse(await jf.async("string"));
@@ -908,6 +909,9 @@ $("#b-esporta").onclick = async () => {
     await disegnaVista("elenco", {});
   } catch (e) { errore(e); }
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
-    navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW", e));
+    // con una versione nuova del programma la pagina si ricarica da sola una volta
+    const cePrima = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (cePrima) location.reload(); });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch((e) => console.warn("SW", e));
   }
 })();
