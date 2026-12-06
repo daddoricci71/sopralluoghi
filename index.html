@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<title>Sopralluoghi</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/icona-192.png">
+<link rel="apple-touch-icon" href="icone/icona-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="barra">
+  <button id="b-indietro" class="icona" aria-label="Indietro" hidden>‹</button>
+  <h1 id="titolo">Sopralluoghi</h1>
+  <span id="versione"></span>
+</header>
+
+<main>
+
+<!-- ============ ELENCO ============ -->
+<section id="v-elenco" class="vista">
+  <div id="avviso-memoria" class="avviso" hidden></div>
+  <div id="avviso-export" class="avviso giallo" hidden></div>
+
+  <div class="riquadro" id="r-kit">
+    <div class="riga-sp">
+      <div>
+        <strong>Kit di sopralluogo</strong>
+        <div id="kit-stato" class="piccolo">Nessun kit caricato</div>
+      </div>
+      <label class="btn secondario">Carica kit
+        <input type="file" id="in-kit" accept=".zip,application/zip" hidden>
+      </label>
+    </div>
+  </div>
+
+  <button id="b-nuovo" class="btn grande">＋ Nuovo sopralluogo</button>
+
+  <h2>Sopralluoghi sul telefono</h2>
+  <ul id="lista-sop" class="lista"></ul>
+  <p id="lista-vuota" class="piccolo centro">Ancora nessun sopralluogo.</p>
+
+  <details class="riquadro" id="r-impostazioni">
+    <summary>Impostazioni</summary>
+    <label>Redatto da (valore proposto)
+      <input id="imp-redattore" type="text">
+    </label>
+    <label>Categorie (una per riga)
+      <textarea id="imp-categorie" rows="9"></textarea>
+    </label>
+    <button id="b-salva-imp" class="btn secondario">Salva impostazioni</button>
+    <p class="piccolo" id="mem-uso"></p>
+  </details>
+</section>
+
+<!-- ============ INTESTAZIONE ============ -->
+<section id="v-testa" class="vista" hidden>
+  <form id="f-testa" class="riquadro">
+    <div class="due">
+      <label>Data <input type="date" name="data" required></label>
+      <label>Ora <input type="time" name="ora" required></label>
+    </div>
+    <label>Immobile <select name="immobile"></select></label>
+    <label>Luogo / zona <input type="text" name="luogo" placeholder="es. 2° piano, corridoio 7"></label>
+    <label>Motivo del sopralluogo <textarea name="motivo" rows="2" placeholder="es. segnalazione di infiltrazione dalla copertura"></textarea></label>
+    <label>Lavoro (facoltativo)
+      <select name="lavoro"><option value="">— nessuno —</option></select>
+    </label>
+    <label>Ticket (facoltativo)
+      <select name="ticket"><option value="">— nessuno —</option></select>
+    </label>
+    <label>Presenti <textarea name="presenti" rows="2" placeholder="nomi e qualifiche"></textarea></label>
+    <label>Impresa (facoltativo) <input type="text" name="impresa" placeholder="impresa e rappresentante"></label>
+    <label>Redatto da <input type="text" name="redattore"></label>
+    <button class="btn grande" type="submit">Avanti ›</button>
+  </form>
+</section>
+
+<!-- ============ SOPRALLUOGO (pianta) ============ -->
+<section id="v-sop" class="vista" hidden>
+  <div id="sop-testa" class="riquadro compatto">
+    <div class="riga-sp">
+      <div id="sop-riassunto" class="piccolo"></div>
+      <button id="b-mod-testa" class="btn piccolo-btn secondario">Dati</button>
+    </div>
+    <div class="riga-sp">
+      <select id="sel-piano"></select>
+      <button id="b-punto-libero" class="btn piccolo-btn secondario" title="Punto senza posizione sulla pianta">＋ Punto senza pianta</button>
+    </div>
+  </div>
+  <div id="pianta-box">
+    <canvas id="pianta"></canvas>
+    <div id="pianta-msg" class="centro piccolo"></div>
+    <div id="zoom-btn">
+      <button class="icona" id="z-piu" aria-label="Ingrandisci">＋</button>
+      <button class="icona" id="z-meno" aria-label="Riduci">－</button>
+      <button class="icona" id="z-tutto" aria-label="Tutta la pianta">⤢</button>
+    </div>
+  </div>
+  <p class="piccolo centro suggerimento">Tocca la pianta nel punto da rilevare. Due dita per ingrandire.</p>
+  <ul id="lista-punti" class="lista"></ul>
+  <div class="riga-btn">
+    <button id="b-pdf" class="btn secondario">Anteprima PDF</button>
+    <button id="b-esporta" class="btn">Esporta (zip + PDF)</button>
+  </div>
+  <button id="b-elimina-sop" class="btn pericolo testo">Elimina sopralluogo</button>
+</section>
+
+<!-- ============ PUNTO ============ -->
+<section id="v-punto" class="vista" hidden>
+  <div class="riquadro">
+    <div class="riga-sp">
+      <strong id="pt-titolo">Punto</strong>
+      <span id="pt-piano" class="piccolo"></span>
+    </div>
+    <label>Locale
+      <input id="pt-locale" type="text" placeholder="numero del locale">
+    </label>
+    <div class="piccolo" id="pt-locale-nota"></div>
+
+    <div id="pt-foto" class="foto-griglia"></div>
+    <div class="riga-btn">
+      <label class="btn">📷 Scatta foto
+        <input type="file" id="in-foto-cam" accept="image/*" capture="environment" hidden>
+      </label>
+      <label class="btn secondario">🖼 Dalla galleria
+        <input type="file" id="in-foto-gal" accept="image/*" multiple hidden>
+      </label>
+    </div>
+
+    <label>Nota <span class="piccolo">(per dettare usa il microfono della tastiera)</span>
+      <textarea id="pt-nota" rows="4"></textarea>
+    </label>
+    <label>Categoria <select id="pt-categoria"></select></label>
+    <div class="etichetta">Urgenza</div>
+    <div class="scelta" id="pt-urgenza">
+      <button type="button" data-u="programma">Da mettere in programma</button>
+      <button type="button" data-u="urgente">Urgente</button>
+    </div>
+  </div>
+  <button id="b-salva-punto" class="btn grande">Salva punto</button>
+  <button id="b-elimina-punto" class="btn pericolo testo">Elimina punto</button>
+</section>
+
+</main>
+
+<div id="attesa" hidden><div class="rotella"></div><div id="attesa-testo">Attendere…</div></div>
+<div id="toast" hidden></div>
+
+<script src="lib/jszip.min.js"></script>
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
