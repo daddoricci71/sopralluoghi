@@ -3,7 +3,7 @@
    escono solo lo zip del sopralluogo e il PDF del verbale. */
 "use strict";
 
-const APP_VERSIONE = "1.0b";
+const APP_VERSIONE = "1.0c";
 const CATEGORIE_BASE = [
   "Infiltrazione / umidità", "Distacco / crepa", "Impianto elettrico", "Impianto idrico-termico",
   "Serramenti", "Pavimenti / rivestimenti", "Sicurezza (D.lgs. 81/2008)", "Pulizia / varie", "Altro",
@@ -86,8 +86,58 @@ async function salvaSop() {
   await DB.put("sop", sop);
 }
 
+/* ------------------------------------------------------------------ schede dei locali (v1c) */
+// Come il modulo Forms «Sopralluogo stanze MEF»: una scheda per stanza, lette da «Importa il sopralluogo» di GESAPP.
+const SCHEDE_BASE = { stati: ["Ottima", "Buona", "Discreta", "Mediocre", "Pessima"], statiElettrico: ["Buono", "Discreto", "Pessimo"],
+  fruttiPerScatola: 3, fotoPerScheda: 3 };
+const FLAG_SCHEDA = ["FlagPareti", "FlagSoffitto", "FlagPavimento", "FlagRadiatori", "FlagElettrico", "FlagIlluminazione"];
+const DIPENDENTI_SCHEDA = {
+  FlagPareti: ["StatoPareti", "PercIntonacoPareti", "AltezzaPareti"], FlagSoffitto: ["StatoSoffitto", "PercIntonacoSoffitto"],
+  FlagPavimento: ["FlagFessureParquet"], FlagRadiatori: ["ElementiRadiatori"],
+  FlagElettrico: ["StatoElettrico", "NumeroPDL", "NumeroScatole", "NumeroFrutti"], FlagIlluminazione: ["NumeroLampade"],
+};
+const CAMPI_SCHEDA = [...FLAG_SCHEDA, ...Object.values(DIPENDENTI_SCHEDA).flat(), "NoteSop"];
+function confSchede() { return { ...SCHEDE_BASE, ...((statoKit.meta && statoKit.meta.schede) || {}) }; }
+function lavoroKit(id) { return ((statoKit.meta && statoKit.meta.lavori) || []).find((l) => String(l.id) === String(id)); }
+function stanzeLavoro() { const l = sop && lavoroKit(sop.lavoro); return (l && l.stanze) || []; }
+function stanzaKit(vano) { return stanzeLavoro().find((s) => s.vano === vano); }
+function modoSchede() { return stanzeLavoro().length > 0 || (sop && (sop.schede || []).length > 0); }
+function schedaDi(vano) { return (sop.schede || []).find((s) => s.vano === vano); }
+function schedaCompilata(sc) { return sc && FLAG_SCHEDA.some((f) => sc.valori[f] === 1); }
+// il numero com'è nella pianta e in GESAPP (a Piazza Dalmazia «101» è di tre cifre): niente zeri aggiunti
+function normaVano(v) { return String(v || "").trim().toUpperCase().replace(/\s+/g, ""); }
+function riassuntoScheda(sc) {
+  const v = sc.valori, num = (x) => String(x).replace(".", ","), p = [];
+  if (v.FlagPareti) p.push("Pareti" + (v.StatoPareti ? " " + v.StatoPareti.toLowerCase() : "") + (v.PercIntonacoPareti ? `, ripresa ${v.PercIntonacoPareti}%` : "") + (v.AltezzaPareti ? `, h ${num(v.AltezzaPareti)}` : ""));
+  if (v.FlagSoffitto) p.push("Soffitto" + (v.StatoSoffitto ? " " + v.StatoSoffitto.toLowerCase() : "") + (v.PercIntonacoSoffitto ? `, ripresa ${v.PercIntonacoSoffitto}%` : ""));
+  if (v.FlagPavimento) p.push("Pavimento" + (v.FlagFessureParquet ? " (fessure parquet)" : ""));
+  if (v.FlagRadiatori) p.push("Radiatori" + (v.ElementiRadiatori ? ` ${v.ElementiRadiatori} el.` : ""));
+  if (v.FlagElettrico) p.push("Elettrico" + (v.StatoElettrico ? " " + v.StatoElettrico.toLowerCase() : "") +
+    [["PDL", v.NumeroPDL], ["scatole", v.NumeroScatole], ["frutti", v.NumeroFrutti]].filter((x) => x[1] != null && x[1] !== "").map((x) => `, ${x[0]} ${x[1]}`).join(""));
+  if (v.FlagIlluminazione) p.push("Illuminazione" + (v.NumeroLampade ? ` ${v.NumeroLampade} lampade` : ""));
+  return p.join(" · ");
+}
+function nuovaScheda(vano, piano) {
+  const st = stanzaKit(vano), valori = {};
+  for (const c of CAMPI_SCHEDA) valori[c] = null;
+  for (const f of FLAG_SCHEDA) valori[f] = null;
+  if (st && st.scheda) for (const c of CAMPI_SCHEDA) if (st.scheda[c] != null && st.scheda[c] !== "") valori[c] = st.scheda[c];
+  const sc = { vano, piano: piano || (st && st.piano) || sop.piano || "", valori, foto: [], creata: new Date().toISOString(),
+    modificata: null, daGesapp: !!(st && st.scheda && FLAG_SCHEDA.some((f) => st.scheda[f])) };
+  if (!sop.schede) sop.schede = [];
+  sop.schede.push(sc);
+  return sc;
+}
+async function apriScheda(vano, piano) {
+  vano = normaVano(vano);
+  if (!vano) return;
+  if (!schedaDi(vano)) { nuovaScheda(vano, piano); await salvaSop(); }
+  P.prov = null;
+  vai("scheda", { id: sop.id, vano });
+}
+
 /* ------------------------------------------------------------------ navigazione */
-const VISTE = ["elenco", "testa", "sop", "punto"];
+const VISTE = ["elenco", "testa", "sop", "punto", "scheda"];
 function mostra(vista) {
   for (const v of VISTE) $("#v-" + v).hidden = v !== vista;
   $("#b-indietro").hidden = vista === "elenco";
@@ -102,6 +152,7 @@ async function disegnaVista(vista, param) {
   else if (vista === "testa") { await caricaSop(param.id); vistaTesta(); }
   else if (vista === "sop") { await caricaSop(param.id); await vistaSop(); }
   else if (vista === "punto") { await caricaSop(param.id); vistaPunto(param.n); }
+  else if (vista === "scheda") { await caricaSop(param.id); vistaScheda(param.vano); }
   mostra(vista);
 }
 async function caricaSop(id) {
@@ -243,6 +294,9 @@ function disegnaPianta(ctx, pr, vista, w, h, dpr, opz = {}) {
   const { s, tx, ty } = vista;
   ctx.setTransform(s * dpr, 0, 0, -s * dpr, tx * dpr, ty * dpr);
   ctx.fillStyle = "#f4f7fb"; ctx.fill(pr.tuttiVani);
+  if (opz.colori && opz.colori.size) {
+    for (const v of pr.vani) { const c = opz.colori.get(v.num); if (c) { ctx.fillStyle = c; ctx.fill(v.path); } }
+  }
   if (opz.evidenzia && opz.evidenzia.size) {
     ctx.fillStyle = "rgba(255,193,7,.35)";
     for (const v of pr.vani) if (opz.evidenzia.has(v.num)) ctx.fill(v.path);
@@ -294,11 +348,11 @@ async function vistaElenco() {
   let daEsportare = 0;
   for (const s of tutti) {
     const esportato = s.esportato && s.esportato >= s.modificato;
-    if (!esportato && s.punti.length && new Date(s.creato).getTime() < soglia) daEsportare++;
+    if (!esportato && (s.punti.length || (s.schede || []).length) && new Date(s.creato).getTime() < soglia) daEsportare++;
     const li = document.createElement("li");
     li.innerHTML = `<div class="testo">
         <div class="titolo">${esc(dataIt(s.data))} ${esc(s.ora)} — ${esc(s.luogo || "senza luogo")}</div>
-        <div class="sotto">${s.punti.length} punti · ${esc(s.motivo || "")}</div></div>
+        <div class="sotto">${(s.schede || []).length ? (s.schede || []).length + " schede · " : ""}${s.punti.length} punti · ${esc(s.motivo || "")}</div></div>
       <span class="stato ${esportato ? "ok" : ""}">${esportato ? "esportato" : "da esportare"}</span>`;
     li.onclick = () => vai("sop", { id: s.id });
     ul.appendChild(li);
@@ -346,8 +400,15 @@ $("#b-nuovo").onclick = async () => {
       id: nuovoId(), creato: new Date().toISOString(), modificato: null, esportato: null,
       data: oggiIso(), ora: oraAdesso(), immobile: m && m.immobili && m.immobili[0] ? m.immobili[0].id : "",
       luogo: "", motivo: "", lavoro: "", ticket: "", presenti: "", impresa: "", redattore: imp.redattore,
-      piano: "", punti: [],
+      piano: "", punti: [], schede: [],
     };
+    const conStanze = ((m && m.lavori) || []).filter((l) => (l.stanze || []).length);
+    if (conStanze.length === 1) {
+      const l = conStanze[0], s0 = l.stanze.find((s) => s.immobile != null);
+      sop.lavoro = String(l.id); sop.lavoroTesto = (l.codice ? l.codice + " — " : "") + l.oggetto;
+      if (s0) sop.immobile = s0.immobile;
+      sop.motivo = "Sopralluogo per il computo delle stanze";
+    }
     await salvaSop();
     vai("testa", { id: sop.id, nuovo: true });
   } catch (e) { errore(e); }
@@ -413,7 +474,37 @@ async function vistaSop() {
   mostra("sop");
   await caricaPiantaCorrente(true);
   elencoPunti();
+  elencoStanze();
 }
+function elencoStanze() {
+  const box = $("#r-stanze"), ul = $("#lista-stanze");
+  box.hidden = !modoSchede();
+  if (box.hidden) return;
+  ul.innerHTML = "";
+  const st = stanzeLavoro();
+  const vani = [...st.map((x) => x.vano), ...(sop.schede || []).map((x) => x.vano).filter((v) => !st.some((x) => x.vano === v))];
+  let fatte = 0;
+  for (const vano of vani) {
+    const k = stanzaKit(vano), sc = schedaDi(vano), ok = schedaCompilata(sc);
+    if (ok) fatte++;
+    const piano = (sc && sc.piano) || (k && k.piano) || "";
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="vano">${esc(vano)}</span>
+      <div class="testo"><div class="titolo">${esc(k ? (k.pianoTesto || nomePiano(piano)) : nomePiano(piano))}${k ? "" : " · fuori dal lavoro"}</div>
+        <div class="sotto">${esc(ok ? riassuntoScheda(sc) : (k && k.descrizione) || "da compilare")}</div></div>
+      <span class="stato ${ok ? "ok" : "vuota"}">${ok ? (sc.modificata ? "compilata" : "da GESAPP") : "da fare"}</span>`;
+    li.onclick = async () => {
+      if (piano && piano !== sop.piano && statoKit.piani.some((p) => p.codice === piano)) { sop.piano = piano; await salvaSop(); }
+      apriScheda(vano, piano);
+    };
+    ul.appendChild(li);
+  }
+  $("#stanze-titolo").textContent = `Schede dei locali (${fatte} di ${vani.length} compilate)`;
+}
+$("#b-altra-stanza").onclick = () => {
+  const v = prompt("Numero del locale (es. 3401):");
+  if (v && v.trim()) apriScheda(v, sop.piano);
+};
 $("#sel-piano").onchange = async (e) => { sop.piano = e.target.value; P.prov = null; await salvaSop(); await caricaPiantaCorrente(true); };
 $("#b-mod-testa").onclick = () => vai("testa", { id: sop.id });
 
@@ -447,13 +538,22 @@ function ridisegna() {
     const punti = sop ? sop.punti.filter((p) => p.piano === sop.piano && p.x != null) : [];
     const ev = new Set(punti.map((p) => p.locale).filter(Boolean));
     if (P.prov && P.prov.locale) ev.add(P.prov.locale);
-    disegnaPianta(ctx, P.pr, P.vista || { s: 1, tx: 0, ty: 0 }, P.w, P.h, P.dpr, { evidenzia: ev });
+    disegnaPianta(ctx, P.pr, P.vista || { s: 1, tx: 0, ty: 0 }, P.w, P.h, P.dpr, { evidenzia: ev, colori: coloriStanze() });
     if (!P.pr) return;
     disegnaPallini(ctx, punti, P.vista, P.dpr);
     if (P.prov) disegnaProvvisorio(ctx);
   });
 }
+const COL_STANZA = "rgba(45,90,140,.22)", COL_FATTA = "rgba(46,125,50,.38)";
+function coloriStanze() { return sop ? coloriPiano(sop.piano) : new Map(); }
+function coloriPiano(piano) {
+  const m = new Map();
+  for (const st of stanzeLavoro()) if (st.piano === piano) m.set(st.vano, COL_STANZA);
+  for (const sc of sop.schede || []) if (sc.piano === piano && schedaCompilata(sc)) m.set(sc.vano, COL_FATTA);
+  return m;
+}
 function disegnaProvvisorio(ctx) {
+  if (modoSchede()) return disegnaProvvisorio2(ctx);
   const X = P.prov.x * P.vista.s + P.vista.tx, Y = -P.prov.y * P.vista.s + P.vista.ty;
   ctx.setTransform(P.dpr, 0, 0, P.dpr, 0, 0);
   ctx.strokeStyle = "#1f3a5f"; ctx.lineWidth = 2;
@@ -468,11 +568,45 @@ function disegnaProvvisorio(ctx) {
   let bx = Math.min(Math.max(X - bw / 2, 6), P.w - bw - 52), by = Y - bh - 26;
   if (by < 6) by = Y + 26;
   P.prov.btn = { x: bx, y: by, w: bw, h: bh };
+  P.prov.btns = [{ ...P.prov.btn, azione: "punto" }];
   ctx.fillStyle = "rgba(31,58,95,.95)"; arrotondato(ctx, bx, by, bw, bh, 8); ctx.fill();
   ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText(testo, bx + bw / 2, by + 17);
   ctx.font = "700 15px system-ui, sans-serif"; ctx.fillStyle = "#ffd54f";
   ctx.fillText("＋ Aggiungi punto qui", bx + bw / 2, by + 40);
+}
+// v1c: fumetto con due pulsanti (scheda del locale / segnalazione)
+function disegnaProvvisorio2(ctx) {
+  const X = P.prov.x * P.vista.s + P.vista.tx, Y = -P.prov.y * P.vista.s + P.vista.ty;
+  ctx.setTransform(P.dpr, 0, 0, P.dpr, 0, 0);
+  ctx.strokeStyle = "#1f3a5f"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(X, Y, 12, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(X - 20, Y); ctx.lineTo(X + 20, Y); ctx.moveTo(X, Y - 20); ctx.lineTo(X, Y + 20); ctx.stroke();
+  const loc = P.prov.locale;
+  const nel = loc && stanzaKit(loc), sc = loc && schedaDi(loc);
+  const titolo = loc ? `Locale ${loc}${nel ? " · del lavoro" : ""}` : "Locale non riconosciuto";
+  const b1 = loc ? (sc ? "📋 Apri la scheda" : "📋 Scheda del locale") : null, b2 = "＋ Segnalazione";
+  ctx.font = "700 15px system-ui, sans-serif";
+  const w1 = b1 ? ctx.measureText(b1).width + 24 : 0, w2 = ctx.measureText(b2).width + 24;
+  ctx.font = "600 14px system-ui, sans-serif";
+  const bw = Math.max(ctx.measureText(titolo).width + 24, w1 + w2 + 18), bh = 72;
+  let bx = Math.min(Math.max(X - bw / 2, 6), P.w - bw - 52), by = Y - bh - 26;
+  if (by < 6) by = Y + 26;
+  ctx.fillStyle = "rgba(31,58,95,.96)"; arrotondato(ctx, bx, by, bw, bh, 8); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(titolo, bx + bw / 2, by + 16);
+  P.prov.btns = [];
+  let x = bx + (bw - (w1 + w2 + (b1 ? 6 : 0))) / 2;
+  ctx.font = "700 15px system-ui, sans-serif";
+  if (b1) {
+    ctx.fillStyle = "#ffd54f"; arrotondato(ctx, x, by + 32, w1, 32, 6); ctx.fill();
+    ctx.fillStyle = "#1f3a5f"; ctx.fillText(b1, x + w1 / 2, by + 49);
+    P.prov.btns.push({ x, y: by + 32, w: w1, h: 32, azione: "scheda" }); x += w1 + 6;
+  }
+  ctx.fillStyle = "rgba(255,255,255,.18)"; arrotondato(ctx, x, by + 32, w2, 32, 6); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.fillText(b2, x + w2 / 2, by + 49);
+  P.prov.btns.push({ x, y: by + 32, w: w2, h: 32, azione: "punto" });
+  P.prov.btn = { x: bx, y: by, w: bw, h: bh };
 }
 function arrotondato(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
@@ -535,8 +669,14 @@ $("#z-tutto").onclick = () => { if (P.pr) { P.vista = vistaAdattata(P.pr.box, P.
 
 function tocco(p) {
   // 1) pulsante del fumetto provvisorio
-  const b = P.prov && P.prov.btn;
-  if (b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { creaPunto(P.prov); return; }
+  for (const b of (P.prov && P.prov.btns) || []) {
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+      if (b.azione === "scheda") apriScheda(P.prov.locale, sop.piano); else creaPunto(P.prov);
+      return;
+    }
+  }
+  const fb = P.prov && P.prov.btn;                     // tocco sul fumetto fuori dai pulsanti: niente
+  if (fb && p.x >= fb.x && p.x <= fb.x + fb.w && p.y >= fb.y && p.y <= fb.y + fb.h) return;
   // 2) pallino esistente
   const v = P.vista;
   let vicino = null, dmin = 22;
@@ -696,6 +836,155 @@ async function preparaFoto(file) {
   return { blob, w, h };
 }
 
+/* ------------------------------------------------------------------ vista: scheda del locale */
+let vanoAperto = null, salvaSchedaTimer = 0;
+function schedaCorrente() { return sop && schedaDi(vanoAperto); }
+function numeroDa(t, intero) {
+  t = String(t || "").trim().replace(",", ".");
+  if (t === "") return null;
+  const x = Number(t);
+  if (!isFinite(x)) return undefined;
+  return intero ? Math.round(x) : x;
+}
+function vistaScheda(vano) {
+  vanoAperto = vano;
+  const sc = schedaCorrente();
+  if (!sc) { history.back(); return; }
+  const k = stanzaKit(vano), conf = confSchede(), ril = (k && k.rilievo) || {};
+  $("#titolo").textContent = "Locale " + vano;
+  $("#sc-titolo").textContent = "Locale " + vano;
+  $("#sc-piano").textContent = (k && k.pianoTesto) || nomePiano(sc.piano);
+  const info = [];
+  if (k && k.descrizione) info.push("Intervento: " + k.descrizione);
+  if (k && k.richiesta) info.push("Richiesta Infocad " + k.richiesta);
+  const r = [];
+  if (ril.AltezzaPareti) r.push("h " + String(ril.AltezzaPareti).replace(".", ",") + " m" + (ril.AltezzaDaVerificare ? " (da verificare)" : ""));
+  if (ril.Pavimento) r.push("pavimento " + String(ril.Pavimento).toLowerCase());
+  if (ril.Controsoffitto) r.push("controsoffitto");
+  if (ril.Volta) r.push("volta");
+  if (ril.ElementiGhisa) r.push(ril.ElementiGhisa + " elementi in ghisa");
+  if (r.length) info.push("Dal rilievo: " + r.join(", "));
+  if (!k) info.push("Locale non compreso nel lavoro: all'import GESAPP lo aggiunge se è in anagrafica.");
+  if (sc.daGesapp && !sc.modificata) info.push("Valori già presenti in GESAPP: correggili se serve.");
+  $("#sc-info").innerHTML = info.map(esc).join("<br>");
+  // pulsanti degli stati
+  for (const box of $$("#v-scheda .scelta.stati")) box.innerHTML = conf.stati.map((x) => `<button data-v="${esc(x)}">${esc(x)}</button>`).join("");
+  for (const box of $$("#v-scheda .scelta.stati-el")) box.innerHTML = conf.statiElettrico.map((x) => `<button data-v="${esc(x)}">${esc(x)}</button>`).join("");
+  // suggerimenti dal rilievo
+  $('#v-scheda [data-campo="AltezzaPareti"]').placeholder = ril.AltezzaPareti ? `dal rilievo ${String(ril.AltezzaPareti).replace(".", ",")} — scrivi solo se diversa` : "vuota = quella del rilievo";
+  $('#v-scheda [data-campo="ElementiRadiatori"]').placeholder = ril.ElementiGhisa ? `dal rilievo ${ril.ElementiGhisa}` : "";
+  schedaUI();
+}
+function schedaUI() {
+  const sc = schedaCorrente(); if (!sc) return;
+  const v = sc.valori, conf = confSchede();
+  for (const g of $$("#v-scheda .sc-gruppo")) {
+    const f = g.dataset.flag;
+    g.classList.toggle("si", v[f] === 1); g.classList.toggle("no", v[f] === 0);
+    for (const b of $$(":scope > .sc-sino .scelta button", g)) b.classList.toggle("attivo", String(v[f]) === b.dataset.v);
+  }
+  for (const box of $$("#v-scheda .scelta[data-campo]")) {
+    const c = box.dataset.campo;
+    for (const b of $$("button", box)) b.classList.toggle("attivo", v[c] != null && String(v[c]) === b.dataset.v);
+  }
+  const critici = conf.stati.slice(-2);
+  for (const r of $$("#v-scheda .sc-ripresa")) r.hidden = !critici.includes(v[r.dataset.per]);
+  for (const i of $$("#v-scheda input[data-campo], #v-scheda textarea[data-campo]")) {
+    if (document.activeElement === i) continue;
+    const x = v[i.dataset.campo];
+    i.value = x == null ? "" : String(x).replace(".", i.dataset.num ? "," : ".");
+  }
+  const scat = v.NumeroScatole;
+  $('#v-scheda [data-campo="NumeroFrutti"]').placeholder = scat ? `${scat * conf.fruttiPerScatola} (scatole × ${conf.fruttiPerScatola})` : "";
+  // avvisi come l'import di GESAPP
+  const av = [];
+  if (!FLAG_SCHEDA.some((f) => v[f] === 1)) av.push("Nessuna voce con «Sì»: all'import la scheda verrebbe saltata.");
+  if (v.FlagPareti === 1 && !v.StatoPareti) av.push("Pareti: manca lo stato.");
+  if (v.FlagSoffitto === 1 && !v.StatoSoffitto) av.push("Soffitto: manca lo stato.");
+  if (v.FlagElettrico === 1 && v.NumeroPDL == null) av.push("Impianto elettrico: manca il numero dei PDL.");
+  if (v.FlagRadiatori === 1 && v.ElementiRadiatori == null && !((stanzaKit(sc.vano) || {}).rilievo || {}).ElementiGhisa) av.push("Radiatori: manca il numero degli elementi.");
+  $("#sc-avvisi").hidden = !av.length; $("#sc-avvisi").innerHTML = av.map(esc).join("<br>");
+  schedaFotoUI();
+}
+function cambiaScheda(campo, valore) {
+  const sc = schedaCorrente(); if (!sc) return;
+  sc.valori[campo] = valore;
+  if (FLAG_SCHEDA.includes(campo) && valore !== 1) for (const d of DIPENDENTI_SCHEDA[campo]) sc.valori[d] = d.startsWith("Flag") ? 0 : null;
+  if (campo === "StatoPareti" || campo === "StatoSoffitto") {
+    if (!confSchede().stati.slice(-2).includes(valore)) sc.valori["PercIntonaco" + campo.slice(5)] = null;
+  }
+  sc.modificata = new Date().toISOString();
+  clearTimeout(salvaSchedaTimer);
+  salvaSchedaTimer = setTimeout(() => salvaSop().catch(errore), 300);
+}
+$("#v-scheda").addEventListener("click", (e) => {
+  const b = e.target.closest(".scelta button"); if (!b) return;
+  const box = b.closest(".scelta"), sc = schedaCorrente(); if (!sc) return;
+  let campo = box.dataset.campo, val = b.dataset.v;
+  if (!campo) campo = box.closest(".sc-gruppo").dataset.flag;           // Sì/No della voce
+  if (box.dataset.num || !box.dataset.campo) val = Number(val);
+  if (box.dataset.campo && sc.valori[campo] != null && String(sc.valori[campo]) === String(val) && !FLAG_SCHEDA.includes(campo)) val = null;  // secondo tocco = toglie
+  cambiaScheda(campo, val);
+  schedaUI();
+});
+$("#v-scheda").addEventListener("input", (e) => {
+  const i = e.target.closest("[data-campo]"); if (!i || !("value" in i) || i.tagName === "DIV") return;
+  const c = i.dataset.campo;
+  if (c === "NoteSop") { cambiaScheda(c, i.value.trim() || null); return; }
+  const x = numeroDa(i.value, c !== "AltezzaPareti");
+  if (x === undefined) return;                                           // non è un numero: si aspetta
+  cambiaScheda(c, x);
+  schedaUI();
+});
+$("#b-salva-scheda").onclick = async () => { clearTimeout(salvaSchedaTimer); await salvaSop(); history.back(); };
+$("#b-elimina-scheda").onclick = async () => {
+  const sc = schedaCorrente();
+  if (!confirm(`Eliminare la scheda del locale ${sc.vano}` + (sc.foto.length ? ` e le sue ${sc.foto.length} foto?` : "?"))) return;
+  for (const id of sc.foto) await DB.del("foto", id);
+  sop.schede = sop.schede.filter((x) => x !== sc);
+  await salvaSop(); history.back();
+};
+async function schedaFotoUI() {
+  const sc = schedaCorrente(), box = $("#sc-foto");
+  if (!sc) return;
+  const chiave = sc.foto.join(",");
+  if (box.dataset.chiave === chiave) return;
+  box.dataset.chiave = chiave; box.innerHTML = "";
+  for (const [i, id] of sc.foto.entries()) {
+    const f = await DB.get("foto", id);
+    if (!f) continue;
+    const u = URL.createObjectURL(f.blob);
+    const d = document.createElement("div");
+    d.innerHTML = `<img src="${u}" alt=""><span>${esc(sc.vano)}_${i + 1}</span><button aria-label="Elimina foto">✕</button>`;
+    d.querySelector("img").onclick = () => window.open(u, "_blank");
+    d.querySelector("button").onclick = async () => {
+      if (!confirm("Eliminare questa foto?")) return;
+      await DB.del("foto", id); sc.foto = sc.foto.filter((x) => x !== id); sc.modificata = new Date().toISOString();
+      await salvaSop(); box.dataset.chiave = ""; schedaFotoUI();
+    };
+    box.appendChild(d);
+  }
+  const max = confSchede().fotoPerScheda;
+  $("#sc-foto-nota").textContent = sc.foto.length > max ? `Nella scheda di GESAPP entrano le prime ${max} foto; le altre restano nella cartella del lavoro.` : "";
+}
+async function aggiungiFotoScheda(files) {
+  const sc = schedaCorrente(); if (!sc || !files.length) return;
+  try {
+    let i = 0;
+    for (const file of files) {
+      attesa(`Elaborazione foto ${++i} di ${files.length}…`);
+      const { blob, w, h } = await preparaFoto(file);
+      const id = nuovoId();
+      await DB.put("foto", { id, sop: sop.id, blob, w, h, scatto: file.lastModified || Date.now() });
+      sc.foto.push(id); sc.modificata = new Date().toISOString();
+      await salvaSop();
+    }
+    attesa(false); schedaFotoUI();
+  } catch (e) { errore(e); }
+}
+$("#in-scfoto-cam").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; aggiungiFotoScheda(f); };
+$("#in-scfoto-gal").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; aggiungiFotoScheda(f); };
+
 /* ------------------------------------------------------------------ uscita: piante con pallini, PDF, zip */
 async function immaginePianta(piano, larg = 2200) {
   const pr = await pianta(sop.immobile, piano);
@@ -708,14 +997,15 @@ async function immaginePianta(piano, larg = 2200) {
   v.ty += 50;
   const punti = sop.punti.filter((p) => p.piano === piano && p.x != null);
   disegnaPianta(ctx, pr, v, w, h, 1, {
-    evidenzia: new Set(punti.map((p) => p.locale).filter(Boolean)), spessore: 1.3, fontLocali: 13, sogliaEtichette: 5,
+    evidenzia: new Set(punti.map((p) => p.locale).filter(Boolean)), colori: coloriPiano(piano), spessore: 1.3, fontLocali: 13, sogliaEtichette: 5,
   });
   disegnaPallini(ctx, punti, v, 1, 17);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#1f3a5f"; ctx.font = "bold 30px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
   ctx.fillText(`${sop.immobileTesto || ""} — ${nomePiano(piano)}`, marg, 16);
   ctx.font = "22px system-ui, sans-serif"; ctx.textAlign = "right"; ctx.fillStyle = "#555";
-  ctx.fillText(`Sopralluogo del ${dataIt(sop.data)} · ● arancio = da programmare  ● rosso = urgente`, w - marg, 20);
+  ctx.fillText(`Sopralluogo del ${dataIt(sop.data)} · ● arancio = da programmare  ● rosso = urgente` +
+    (modoSchede() ? "  ■ verde = scheda compilata  ■ azzurro = stanza del lavoro" : ""), w - marg, 20);
   return await new Promise((ok) => c.toBlob(ok, "image/png"));
 }
 
@@ -724,7 +1014,33 @@ function nomiFoto() {     // id foto → nome file nello zip
   for (const pt of sop.punti) pt.foto.forEach((id, i) => m.set(id, `${nomePunto(pt.n)}_${lettera(i)}.jpg`));
   return m;
 }
-async function costruisciPdf(piante, foto, nomi) {
+function nomiFotoSchede() {     // v1c: <vano>_<n>.jpg, come li cerca GESAPP nella cartella FOTO_PROGETTAZIONE
+  const m = new Map();
+  for (const sc of sop.schede || []) sc.foto.forEach((id, i) => m.set(id, `${sc.vano}_${i + 1}.jpg`));
+  return m;
+}
+// v1c: le schede come le risposte del modulo Forms (le colonne si riconoscono per nome, vedi sopralluogo_import.py)
+function csvSchede(nomiSc) {
+  const COL = [["ID", (sc) => sop.id + "-" + sc.vano], ["ORA DI COMPLETAMENTO", (sc) => {
+      const d = new Date(sc.modificata || sc.creata);
+      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; }],
+    ["NOME", () => sop.redattore || ""], ["VANO", (sc) => sc.vano]];
+  const siNo = (x) => (x === 1 ? "Sì" : x === 0 ? "No" : "");
+  const num = (x) => (x == null || x === "" ? "" : String(x).replace(".", ","));
+  const campi = [["PARETI", "FlagPareti", siNo], ["STATO PARETI", "StatoPareti"], ["RIPRESA INTONACO PARETI", "PercIntonacoPareti", num],
+    ["ALTEZZA PARETI", "AltezzaPareti", num], ["SOFFITTO", "FlagSoffitto", siNo], ["STATO SOFFITTO", "StatoSoffitto"],
+    ["RIPRESA INTONACO SOFFITTO", "PercIntonacoSoffitto", num], ["PAVIMENTO", "FlagPavimento", siNo], ["FESSURE PARQUET", "FlagFessureParquet", siNo],
+    ["RADIATORI", "FlagRadiatori", siNo], ["N ELEMENTI RADIATORI", "ElementiRadiatori", num], ["ELETTRICO", "FlagElettrico", siNo],
+    ["STATO IMPIANTO ELETTRICO", "StatoElettrico"], ["N PDL", "NumeroPDL", num], ["N SCATOLE", "NumeroScatole", num], ["N FRUTTI", "NumeroFrutti", num],
+    ["ILLUMINAZIONE", "FlagIlluminazione", siNo], ["N LAMPADE", "NumeroLampade", num], ["NOTE", "NoteSop"]];
+  for (const [t, c, f] of campi) COL.push([t, (sc) => (f || ((x) => (x == null ? "" : String(x))))(sc.valori[c])]);
+  COL.push(["FOTO", (sc) => sc.foto.map((id) => nomiSc.get(id)).filter(Boolean).join("; ")]);
+  const q = (x) => '"' + String(x).replace(/"/g, '""').replace(/\r?\n/g, " ") + '"';
+  const righe = [COL.map((c) => q(c[0])).join(";")];
+  for (const sc of sop.schede || []) if (schedaCompilata(sc)) righe.push(COL.map((c) => q(c[1](sc))).join(";"));
+  return "\ufeff" + righe.join("\r\n") + "\r\n";
+}
+async function costruisciPdf(piante, foto, nomi, nomiSc = new Map()) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const W = 210, H = 297, M = 18, LW = W - 2 * M;
@@ -751,36 +1067,67 @@ async function costruisciPdf(piante, foto, nomi) {
   riga("Presenti", sop.presenti);
   riga("Impresa", sop.impresa);
   y += 3;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(12);
-  doc.text(`Punti rilevati (${sop.punti.length})`, M, y); y += 6;
-  // tabella
-  const col = [{ t: "N.", w: 9 }, { t: "Piano / locale", w: 34 }, { t: "Categoria", w: 34 }, { t: "Urgenza", w: 24 }, { t: "Descrizione", w: LW - 101 }];
-  const testata = () => {
-    doc.setFillColor(31, 58, 95); doc.rect(M, y - 4, LW, 6.5, "F");
-    doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(9);
-    let x = M + 1.5; for (const c of col) { doc.text(c.t, x, y); x += c.w; }
-    doc.setTextColor(0); y += 5;
-  };
-  testata();
-  doc.setFontSize(9);
-  for (const pt of sop.punti) {
-    const celle = [
-      String(pt.n),
-      `${pt.x == null ? "" : nomePiano(pt.piano)}${pt.locale ? (pt.x == null ? "" : "\n") + (/^\d/.test(pt.locale) ? "locale " : "") + pt.locale : ""}` || "-",
-      pt.categoria || "-",
-      URGENZE[pt.urgenza] || "",
-      (pt.nota || "-") + (pt.foto.length ? `\nFoto: ${pt.foto.map((id) => nomi.get(id).replace(".jpg", "")).join(", ")}` : ""),
-    ].map((t, i) => doc.splitTextToSize(t, col[i].w - 3));
-    const h = Math.max(...celle.map((c) => c.length)) * 3.9 + 2.5;
-    if (y + h > H - 18) { nuovaPagina(); testata(); doc.setFontSize(9); }
-    let x = M + 1.5;
-    doc.setFont("helvetica", "normal");
-    celle.forEach((c, i) => {
-      if (i === 3 && pt.urgenza === "urgente") { doc.setTextColor(198, 40, 40); doc.setFont("helvetica", "bold"); }
-      doc.text(c, x, y); doc.setTextColor(0); doc.setFont("helvetica", "normal"); x += col[i].w;
-    });
-    y += h - 3.5;
-    doc.setDrawColor(200); doc.line(M, y, M + LW, y); y += 4.2;
+  if (sop.punti.length || !(sop.schede || []).some(schedaCompilata)) {
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12);
+    doc.text(`Punti rilevati (${sop.punti.length})`, M, y); y += 6;
+    // tabella
+    const col = [{ t: "N.", w: 9 }, { t: "Piano / locale", w: 34 }, { t: "Categoria", w: 34 }, { t: "Urgenza", w: 24 }, { t: "Descrizione", w: LW - 101 }];
+    const testata = () => {
+      doc.setFillColor(31, 58, 95); doc.rect(M, y - 4, LW, 6.5, "F");
+      doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(9);
+      let x = M + 1.5; for (const c of col) { doc.text(c.t, x, y); x += c.w; }
+      doc.setTextColor(0); y += 5;
+    };
+    testata();
+    doc.setFontSize(9);
+    for (const pt of sop.punti) {
+      const celle = [
+        String(pt.n),
+        `${pt.x == null ? "" : nomePiano(pt.piano)}${pt.locale ? (pt.x == null ? "" : "\n") + (/^\d/.test(pt.locale) ? "locale " : "") + pt.locale : ""}` || "-",
+        pt.categoria || "-",
+        URGENZE[pt.urgenza] || "",
+        (pt.nota || "-") + (pt.foto.length ? `\nFoto: ${pt.foto.map((id) => nomi.get(id).replace(".jpg", "")).join(", ")}` : ""),
+      ].map((t, i) => doc.splitTextToSize(t, col[i].w - 3));
+      const h = Math.max(...celle.map((c) => c.length)) * 3.9 + 2.5;
+      if (y + h > H - 18) { nuovaPagina(); testata(); doc.setFontSize(9); }
+      let x = M + 1.5;
+      doc.setFont("helvetica", "normal");
+      celle.forEach((c, i) => {
+        if (i === 3 && pt.urgenza === "urgente") { doc.setTextColor(198, 40, 40); doc.setFont("helvetica", "bold"); }
+        doc.text(c, x, y); doc.setTextColor(0); doc.setFont("helvetica", "normal"); x += col[i].w;
+      });
+      y += h - 3.5;
+      doc.setDrawColor(200); doc.line(M, y, M + LW, y); y += 4.2;
+    }
+  }
+  // v1c: schede dei locali
+  const schede = (sop.schede || []).filter(schedaCompilata);
+  if (schede.length) {
+    serve(20); y += 4;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12);
+    doc.text(`Schede dei locali (${schede.length})`, M, y); y += 6;
+    const col2 = [{ t: "Locale", w: 22 }, { t: "Piano", w: 26 }, { t: "Lavorazioni rilevate", w: LW - 48 }];
+    const testata2 = () => {
+      doc.setFillColor(31, 58, 95); doc.rect(M, y - 4, LW, 6.5, "F");
+      doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(9);
+      let x = M + 1.5; for (const c of col2) { doc.text(c.t, x, y); x += c.w; }
+      doc.setTextColor(0); y += 5;
+    };
+    testata2();
+    for (const sc of schede) {
+      const k = stanzaKit(sc.vano);
+      const celle = [sc.vano, (k && k.pianoTesto) || nomePiano(sc.piano),
+        riassuntoScheda(sc) + (sc.valori.NoteSop ? "\nNote: " + sc.valori.NoteSop : "") +
+        (sc.foto.length ? "\nFoto: " + sc.foto.map((id) => (nomiSc.get(id) || "").replace(".jpg", "")).join(", ") : "")]
+        .map((t, i) => doc.splitTextToSize(String(t), col2[i].w - 3));
+      const h = Math.max(...celle.map((c) => c.length)) * 3.9 + 2.5;
+      if (y + h > H - 18) { nuovaPagina(); testata2(); }
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+      let x = M + 1.5;
+      celle.forEach((c, i) => { if (i === 0) doc.setFont("helvetica", "bold"); doc.text(c, x, y); doc.setFont("helvetica", "normal"); x += col2[i].w; });
+      y += h - 3.5;
+      doc.setDrawColor(200); doc.line(M, y, M + LW, y); y += 4.2;
+    }
   }
   // firma
   serve(30); y += 8;
@@ -804,6 +1151,8 @@ async function costruisciPdf(piante, foto, nomi) {
   }
   // allegato fotografico: due foto per pagina
   const elenco = [];
+  for (const sc of sop.schede || []) if (schedaCompilata(sc)) for (const id of sc.foto) if (foto.has(id))
+    elenco.push({ sc, f: foto.get(id), nome: nomiSc.get(id) });
   for (const pt of sop.punti) for (const id of pt.foto) if (foto.has(id)) elenco.push({ pt, f: foto.get(id), nome: nomi.get(id) });
   if (elenco.length) {
     const slotH = (H - 2 * M - 10) / 2;
@@ -814,8 +1163,10 @@ async function costruisciPdf(piante, foto, nomi) {
         doc.text("Allegato fotografico", M, M);
       }
       const y0 = M + 6 + (i % 2) * slotH;
-      const didasc = `${e.nome.replace(".jpg", "")} — Punto ${e.pt.n}, ${nomePiano(e.pt.piano)}${e.pt.locale ? ", locale " + e.pt.locale : ""}` +
-        (e.pt.nota ? ": " + e.pt.nota : "");
+      const didasc = e.sc ? `${e.nome.replace(".jpg", "")} — Locale ${e.sc.vano}, ${(stanzaKit(e.sc.vano) || {}).pianoTesto || nomePiano(e.sc.piano)}` +
+          (e.sc.valori.NoteSop ? ": " + e.sc.valori.NoteSop : "")
+        : `${e.nome.replace(".jpg", "")} — Punto ${e.pt.n}, ${nomePiano(e.pt.piano)}${e.pt.locale ? ", locale " + e.pt.locale : ""}` +
+          (e.pt.nota ? ": " + e.pt.nota : "");
       doc.setFont("helvetica", "normal"); doc.setFontSize(9);
       const t = doc.splitTextToSize(didasc, LW).slice(0, 2);
       const maxH = slotH - 6 - t.length * 4;
@@ -837,17 +1188,19 @@ async function costruisciPdf(piante, foto, nomi) {
 }
 async function preparaUscita() {
   clearTimeout(salvaTimer);
-  const nomi = nomiFoto();
+  const nomi = nomiFoto(), nomiSc = nomiFotoSchede();
   attesa("Preparazione delle piante…");
-  const pianiUsati = [...new Set(sop.punti.filter((p) => p.x != null && p.piano).map((p) => p.piano))];
+  const pianiUsati = [...new Set([...sop.punti.filter((p) => p.x != null && p.piano).map((p) => p.piano),
+    ...(sop.schede || []).filter((x) => schedaCompilata(x) && x.piano).map((x) => x.piano)])];
   const piante = [];
   for (const piano of pianiUsati) { const b = await immaginePianta(piano); if (b) piante.push({ piano, blob: b }); }
   attesa("Lettura delle foto…");
   const foto = new Map();
-  for (const f of await DB.fotoDi(sop.id)) if (nomi.has(f.id)) foto.set(f.id, { ...f, dati: new Uint8Array(await f.blob.arrayBuffer()) });
+  const usate = new Set([...nomi.keys(), ...[...nomiSc.keys()].filter((id) => (sop.schede || []).some((x) => schedaCompilata(x) && x.foto.includes(id)))]);
+  for (const f of await DB.fotoDi(sop.id)) if (usate.has(f.id)) foto.set(f.id, { ...f, dati: new Uint8Array(await f.blob.arrayBuffer()) });
   attesa("Composizione del verbale PDF…");
-  const pdf = await costruisciPdf(piante, foto, nomi);
-  return { nomi, piante, foto, pdf };
+  const pdf = await costruisciPdf(piante, foto, nomi, nomiSc);
+  return { nomi, nomiSc, piante, foto, pdf };
 }
 function nomeBase() { return `Sopralluogo_${sop.data}_${sop.ora.replace(":", "")}`; }
 function scarica(blob, nome) {
@@ -864,12 +1217,13 @@ $("#b-pdf").onclick = async () => {
 };
 $("#b-esporta").onclick = async () => {
   try {
-    if (!sop.punti.length && !confirm("Il sopralluogo non ha punti. Esportarlo comunque?")) return;
-    const { nomi, piante, foto, pdf } = await preparaUscita();
+    const nSchede = (sop.schede || []).filter(schedaCompilata).length;
+    if (!sop.punti.length && !nSchede && !confirm("Il sopralluogo non ha né punti né schede. Esportarlo comunque?")) return;
+    const { nomi, nomiSc, piante, foto, pdf } = await preparaUscita();
     attesa("Creazione dello zip…");
     const zip = new JSZip();
     const dati = {
-      formato: "sopralluogo", versione: 1, app: APP_VERSIONE, esportato: new Date().toISOString(),
+      formato: "sopralluogo", versione: 2, app: APP_VERSIONE, esportato: new Date().toISOString(),
       kit: statoKit.meta ? { generato: statoKit.meta.generato, demo: !!statoKit.meta.demo } : null,
       sopralluogo: {
         id: sop.id, data: sop.data, ora: sop.ora, immobile: sop.immobile, immobileTesto: sop.immobileTesto || "",
@@ -882,11 +1236,24 @@ $("#b-esporta").onclick = async () => {
         categoria: p.categoria || null, urgenza: p.urgenza, nota: p.nota || "",
         foto: p.foto.filter((id) => foto.has(id)).map((id) => ({ file: "foto/" + nomi.get(id), larghezza: foto.get(id).w, altezza: foto.get(id).h, scatto: new Date(foto.get(id).scatto).toISOString() })),
       })),
+      schede: (sop.schede || []).filter(schedaCompilata).map((sc) => ({
+        vano: sc.vano, piano: sc.piano || null, nelLavoro: !!stanzaKit(sc.vano), idRiga: (stanzaKit(sc.vano) || {}).idRiga || null,
+        valori: sc.valori, modificata: sc.modificata,
+        foto: sc.foto.filter((id) => foto.has(id)).map((id) => ({ file: "foto_locali/" + nomiSc.get(id), larghezza: foto.get(id).w, altezza: foto.get(id).h, scatto: new Date(foto.get(id).scatto).toISOString() })),
+      })),
       piante: piante.map((p) => "piante/" + p.piano + ".png"),
     };
     zip.file("sopralluogo.json", JSON.stringify(dati, null, 2));
     zip.file("verbale.pdf", pdf);
-    for (const [id, f] of foto) zip.file("foto/" + nomi.get(id), f.dati);
+    for (const [id, f] of foto) zip.file(nomi.has(id) ? "foto/" + nomi.get(id) : "foto_locali/" + nomiSc.get(id), f.dati);
+    if (nSchede) {
+      zip.file("schede_locali.csv", csvSchede(nomiSc));
+      zip.file("LEGGIMI.txt", "Sopralluogo per il computo delle stanze.\r\n\r\n" +
+        "1. In GESAPP web, pagina Locali del lavoro, riquadro «Importa il sopralluogo dal modulo»: scegli QUESTO zip e premi «Leggi il file».\r\n" +
+        "2. Copia il contenuto della cartella foto_locali nella cartella PROGETTAZIONE\\FOTO_PROGETTAZIONE del lavoro: " +
+        "le foto si chiamano <locale>_<n>.jpg e GESAPP le abbina da sola alle schede.\r\n" +
+        "3. verbale.pdf è il riepilogo del sopralluogo.\r\n");
+    }
     for (const p of piante) zip.file("piante/" + p.piano + ".png", p.blob);
     const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
     attesa(false);

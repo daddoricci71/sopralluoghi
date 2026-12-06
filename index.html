@@ -101,6 +101,12 @@
     </div>
   </div>
   <p class="piccolo centro suggerimento">Tocca la pianta nel punto da rilevare. Due dita per ingrandire.</p>
+  <div id="r-stanze" hidden>
+    <h2 id="stanze-titolo">Stanze del lavoro</h2>
+    <ul id="lista-stanze" class="lista"></ul>
+    <button id="b-altra-stanza" class="btn secondario piccolo-btn">＋ Scheda di un altro locale</button>
+    <h2>Segnalazioni</h2>
+  </div>
   <ul id="lista-punti" class="lista"></ul>
   <div class="riga-btn">
     <button id="b-pdf" class="btn secondario">Anteprima PDF</button>
@@ -143,6 +149,77 @@
   </div>
   <button id="b-salva-punto" class="btn grande">Salva punto</button>
   <button id="b-elimina-punto" class="btn pericolo testo">Elimina punto</button>
+</section>
+
+<!-- ============ SCHEDA DEL LOCALE (come il modulo Forms «Sopralluogo stanze MEF») ============ -->
+<section id="v-scheda" class="vista" hidden>
+  <div class="riquadro">
+    <div class="riga-sp">
+      <strong id="sc-titolo">Locale</strong>
+      <span id="sc-piano" class="piccolo"></span>
+    </div>
+    <div id="sc-info" class="piccolo"></div>
+  </div>
+  <div id="sc-avvisi" class="avviso giallo" hidden></div>
+
+  <div class="riquadro sc-gruppo" data-flag="FlagPareti">
+    <div class="sc-sino"><span>Pareti</span><div class="scelta piccola"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
+    <div class="sc-dentro">
+      <div class="etichetta">Stato pareti</div><div class="scelta stati" data-campo="StatoPareti"></div>
+      <div class="sc-ripresa" data-per="StatoPareti"><div class="etichetta">Ripresa intonaco pareti</div>
+        <div class="scelta" data-campo="PercIntonacoPareti" data-num="1"><button data-v="0">0%</button><button data-v="10">10%</button><button data-v="20">20%</button><button data-v="30">30%</button></div></div>
+      <label>Altezza pareti (m) <input type="text" inputmode="decimal" data-campo="AltezzaPareti" data-num="1"></label>
+    </div>
+  </div>
+  <div class="riquadro sc-gruppo" data-flag="FlagSoffitto">
+    <div class="sc-sino"><span>Soffitto</span><div class="scelta piccola"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
+    <div class="sc-dentro">
+      <div class="etichetta">Stato soffitto</div><div class="scelta stati" data-campo="StatoSoffitto"></div>
+      <div class="sc-ripresa" data-per="StatoSoffitto"><div class="etichetta">Ripresa intonaco soffitto</div>
+        <div class="scelta" data-campo="PercIntonacoSoffitto" data-num="1"><button data-v="0">0%</button><button data-v="10">10%</button><button data-v="20">20%</button><button data-v="30">30%</button></div></div>
+    </div>
+  </div>
+  <div class="riquadro sc-gruppo" data-flag="FlagPavimento">
+    <div class="sc-sino"><span>Pavimento</span><div class="scelta piccola"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
+    <div class="sc-dentro">
+      <div class="sc-sino"><span>Fessure parquet</span><div class="scelta piccola" data-campo="FlagFessureParquet" data-num="1"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
+    </div>
+  </div>
+  <div class="riquadro sc-gruppo" data-flag="FlagRadiatori">
+    <div class="sc-sino"><span>Radiatori</span><div class="scelta piccola"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
+    <div class="sc-dentro">
+      <label>N. elementi radiatori <input type="text" inputmode="numeric" data-campo="ElementiRadiatori" data-num="1"></label>
+    </div>
+  </div>
+  <div class="riquadro sc-gruppo" data-flag="FlagElettrico">
+    <div class="sc-sino"><span>Impianto elettrico</span><div class="scelta piccola"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
+    <div class="sc-dentro">
+      <div class="etichetta">Stato impianto elettrico</div><div class="scelta stati-el" data-campo="StatoElettrico"></div>
+      <div class="tre">
+        <label>N. PDL <input type="text" inputmode="numeric" data-campo="NumeroPDL" data-num="1"></label>
+        <label>N. scatole <input type="text" inputmode="numeric" data-campo="NumeroScatole" data-num="1"></label>
+        <label>N. frutti <input type="text" inputmode="numeric" data-campo="NumeroFrutti" data-num="1"></label>
+      </div>
+    </div>
+  </div>
+  <div class="riquadro sc-gruppo" data-flag="FlagIlluminazione">
+    <div class="sc-sino"><span>Illuminazione</span><div class="scelta piccola"><button data-v="1">Sì</button><button data-v="0">No</button></div></div>
+    <div class="sc-dentro">
+      <label>N. lampade <input type="text" inputmode="numeric" data-campo="NumeroLampade" data-num="1"></label>
+    </div>
+  </div>
+  <div class="riquadro">
+    <label>Note <span class="piccolo">(per dettare usa il microfono della tastiera)</span>
+      <textarea data-campo="NoteSop" rows="3"></textarea></label>
+    <div id="sc-foto" class="foto-griglia"></div>
+    <div class="riga-btn">
+      <label class="btn">📷 Scatta foto <input type="file" id="in-scfoto-cam" accept="image/*" capture="environment" hidden></label>
+      <label class="btn secondario">🖼 Dalla galleria <input type="file" id="in-scfoto-gal" accept="image/*" multiple hidden></label>
+    </div>
+    <p class="piccolo" id="sc-foto-nota"></p>
+  </div>
+  <button id="b-salva-scheda" class="btn grande">Fatto</button>
+  <button id="b-elimina-scheda" class="btn pericolo testo">Elimina la scheda</button>
 </section>
 
 </main>
